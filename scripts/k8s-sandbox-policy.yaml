@@ -50,4 +50,16 @@ network_policies:
       - path: /usr/libexec/git-core/git-remote-https
       - path: /usr/bin/gh
       - path: /usr/bin/curl
+  # Explicit per-URL egress for browser/web testing. Every host a tool must
+  # reach needs its own endpoint (and any redirect target or asset CDN).
+  freshnews:
+    name: freshnews
+    endpoints:
+      - host: www.freshnews.org
+        port: 443
+      - host: freshnews.org
+        port: 443
+    binaries:
+      - path: /usr/local/bin/opencode   # built-in fetch tool
+      - path: /usr/bin/curl             # bash tool / diagnostics
 

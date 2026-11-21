@@ -239,3 +239,54 @@ oczjflow tabs github.com/joczbox   # OCZJFLOW_ALLOW_DETACHED=1 if no web session
   `opencode.json` is only created/set when the worktree directory is absent.
 - Re-run `bootstrap-org.sh` after adding a repo; re-run `oczjflow worktrees`
   after external `git worktree add|move|remove`.
+
+## Allowing egress to a URL
+
+Egress is deny-by-default and enforced per binary: a host is reachable only if
+it appears in `scripts/k8s-sandbox-policy.yaml` under `network_policies` with
+the binaries that may connect. An empty `binaries` list blocks everything.
+
+Add a block (one entry per host; include redirect targets and asset CDNs, not
+just the URL you typed):
+
+```yaml
+  freshnews:
+    name: freshnews
+    endpoints:
+      - host: www.freshnews.org
+        port: 443
+      - host: freshnews.org
+        port: 443
+    binaries:
+      - path: /usr/local/bin/opencode   # built-in fetch tool
+      - path: /usr/bin/curl             # bash tool / diagnostics
+```
+
+Apply it to a **live** sandbox (no recreate, no workspace loss):
+
+```sh
+bash ../fullsend-ai/.opencode/scripts/gw-discover.sh   # refresh the okd token
+openshell policy set --policy scripts/k8s-sandbox-policy.yaml <sandbox> --wait
+openshell policy get <sandbox>                          # confirm the revision
+```
+
+New sandboxes pick the file up automatically via `create-sandbox.sh --policy`.
+
+Verify from inside, and confirm an unlisted host is still refused:
+
+```sh
+openshell sandbox exec <sandbox> -- sh -c '
+  curl -sS -o /dev/null -m 15 -w "%{http_code}\n" https://www.freshnews.org/
+  curl -sS -o /dev/null -m 10 -w "%{http_code}\n" https://example.com/'   # 000 = blocked
+```
+
+Notes:
+
+- Hostname endpoints require DNS from the sandbox; IPv4-only egress is fine as
+  long as the host has an `A` record.
+- The OpenCode binaries run their own HTTP client, so `/usr/local/bin/opencode`
+  must be listed for `webfetch`-style tools — adding only `curl` covers the
+  bash tool, not the agent's built-in fetch.
+- A browser extension running in the **host** browser does not use sandbox
+  egress at all; its page loads happen on your machine. Sandbox egress only
+  matters for fetches performed by processes inside the sandbox.
