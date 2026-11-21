@@ -27,8 +27,9 @@ ARG ZELLIJ_VERSION=0.46.0
 ARG OPENCODE_VERSION=2.3.2
 USER root
 
-# jq is required by oczjflow and the AGENTS.md tab/pane procedure.
-RUN microdnf install -y jq gcc make && microdnf clean all
+# jq is required by oczjflow and the AGENTS.md tab/pane procedure; ripgrep is
+# OpenCode's search backend and is called directly by agents as `rg`.
+RUN microdnf install -y jq gcc make ripgrep && microdnf clean all
 
 # gnu (dynamic) zellij. The OpenShell seccomp runtime is default-allow; the
 # static musl build was the earlier getrandom failure (see
@@ -124,6 +125,7 @@ RUN set -eux; \
       echo "replicator=$(/usr/local/bin/replicator --version)"; \
       echo "gaze=$(/usr/local/bin/gaze --version)"; \
       echo "openspec=$(openspec --version 2>&1)"; \
+      echo "ripgrep=$(rg --version | head -n1)"; \
     } > /etc/uf-tool-versions.txt; \
     cat /etc/uf-tool-versions.txt
 

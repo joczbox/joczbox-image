@@ -76,9 +76,13 @@ else
   pass "zellij session $SESSION not present (skipped)"
 fi
 
-tools="$(inside 'command -v jq; command -v oczjflow')"
+tools="$(inside 'command -v jq; command -v oczjflow; command -v rg')"
 check_contains "jq present" "jq" "$tools"
 check_contains "oczjflow present" "oczjflow" "$tools"
+check_contains "ripgrep present" "rg" "$tools"
+
+rgv="$(inside 'rg --version 2>&1 | head -n1')"
+check_contains "ripgrep runs" "ripgrep" "$rgv"
 
 df="$(inside 'df -h /sandbox | tail -1')"
 echo "  INFO  workspace: $df"
