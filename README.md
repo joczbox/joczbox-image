@@ -11,13 +11,13 @@ The first joczbox image is
 
 | Path | Purpose |
 |---|---|
-| `Containerfile.k8s` | Sandbox image layer (gnu zellij, OpenCode v2.3.2, UF tools, kit, gcc/make) |
+| `Containerfile.k8s` | Sandbox image layer (gnu zellij, OpenCode v2.3.2, UF tools, kit, gcc/make, jq, ripgrep) |
 | `scripts/k8s-entrypoint.sh` | Supervisor: zellij web, OpenCode service/web, Dewey, kit/seed/project |
 | `scripts/k8s-pair.sh` | One-time OpenCode pairing link |
 | `scripts/k8s-sandbox-policy.yaml` | Filesystem/PTY/egress policy (lab + GitHub) |
 | `opencode-kit/` | UF OpenCode kit, commands/agents/skills/plugins, adapted oczjflow |
 | `deploy/phase1/` | Namespace, BuildConfig, image pull, create/forward/teardown |
-| `deploy/phase2/` | `openshell service expose`, HTTPRoute, timeout policy, pairing |
+| `deploy/phase2/` | `openshell service expose`, per-sandbox HTTPRoute, timeout policy, pairing |
 | `deploy/sandbox/` | Org/worktree bootstrap and repo sync helpers |
 | `deploy/smoke.sh` | Surface/MCP/commands/project/worktree/egress smoke |
 | `docs/` | Plan, seccomp analysis, egress policy, phase 3, review, migration |

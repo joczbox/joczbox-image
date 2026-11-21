@@ -101,14 +101,35 @@ The wrapper refreshes via `gw-discover.sh` when `whoami` fails. For unattended
 use, run `gw-discover.sh` from a systemd user timer every ~3 minutes (token
 lifetime ~5 minutes).
 
+## Multiple sandboxes
+
+The HTTPRoute and `BackendTrafficPolicy` are named per sandbox
+(`<sandbox>-services`, `<sandbox>-streaming`), so several sandboxes can be
+exposed at once:
+
+```sh
+SANDBOX_NAME=sandbox-1 bash deploy/phase2/apply.sh
+SANDBOX_NAME=sandbox-2 bash deploy/phase2/apply.sh
+```
+
+Each has its own hostnames (`default--<sandbox>--web|svc.<base_domain>`) and
+its own route in the gateway namespace. `apply.sh` removes the legacy shared
+`joczbox-services` route written by earlier versions.
+
+Note that exposing a service sets `AUTHORIZATION strip`: the gateway drops the
+`Authorization` header, so password/Basic login only works through a local
+forward, not through the public hostnames. Use the pairing link
+(`/usr/local/bin/k8s-pair`) for public browser access.
+
 ## Lifecycle / teardown
 
 - Deleting the sandbox clears its exposed services; re-run `apply.sh` after a
-  recreate. The HTTPRoute persists.
+  recreate. The per-sandbox HTTPRoute persists.
 - Teardown:
 
 ```sh
-openshell service delete sandbox-1 web
-openshell service delete sandbox-1 svc
-oc delete httproute -n openshell-example joczbox-services
+openshell service delete <sandbox> web
+openshell service delete <sandbox> svc
+oc delete httproute -n openshell-example <sandbox>-services
+oc delete backendtrafficpolicy -n openshell-example <sandbox>-streaming
 ```
