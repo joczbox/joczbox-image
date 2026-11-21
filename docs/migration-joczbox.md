@@ -39,3 +39,37 @@ Destination: `github.com/joczbox/joczbox-image`
   the sandbox.
 - Decide whether the operator/console-plugin repos get `uf init` when work
   starts.
+
+## Cluster results (2026-11-21)
+
+- Namespace `joczbox`; ImageStream/BuildConfig `joczbox-image`;
+  image `joczbox-image@sha256:5ed022d2…` (build succeeded).
+- Sandbox `sandbox-1` Ready; services exposed at
+  `https://default--sandbox-1--web.gw.example.com/` and
+  `https://default--sandbox-1--svc.gw.example.com/`.
+- `deploy/smoke.sh sandbox-1 github.com/joczbox` passes (surfaces, MCPs,
+  commands, egress, tools); with the image repo seeded as the org it also
+  passes project/worktree/session/tabs.
+- Org seeded in the sandbox from a local `joczbox-image` bundle:
+  `/sandbox/src/github.com/joczbox/joczbox-image`, `AGENTS.md`, session
+  `github.com:joczbox`, project, and `joczbox-image-test` worktree.
+
+### Route placement fix
+
+The HTTPRoute backendRef `openshell-gateway` only resolves in the **gateway
+namespace** (`openshell-example`), not the sandbox namespace. The
+copied `apply.sh` applied it to the sandbox namespace, producing
+`ResolvedRefs=False` and HTTP 500. Fixed in commit `0a01747`: the HTTPRoute and
+`BackendTrafficPolicy` are applied in the gateway namespace; the sandbox-namespace
+route is deleted. The old `uf-phase1-services` route in the sandbox namespace has
+the same bug; the working route is the one in the gateway namespace.
+
+### Remaining
+
+- Push `joczbox-image`, `joczbox-operator`, `joczbox-console-plugin` (manual).
+- Create `joczbox-gh` (joczbox token) and `joczbox-runtime` Secrets if GitHub
+  access/password persistence is required; the current sandbox has neither.
+- Clone the operator/console repos into the sandbox org when pushed.
+- Start `sandbox-1` forwards or use the routes; the host's 8082/4096/15000
+  forwards currently point at `uf-phase1`.
+- The old `uf-workspaces`/`uf-phase1` remains until it is retired.

@@ -3,8 +3,9 @@
 Workspace/sandbox image for joczbox on OKD/OpenShell.
 
 Status: migrated from `unbound-force/containerfile` at commit `05e6b0d`.
-The validated image at migration time is
-`uf-workspace@sha256:79f37ac4…` (build15).
+The first joczbox image is
+`joczbox-image@sha256:5ed022d2…`; sandbox `sandbox-1` is Ready and passes
+`deploy/smoke.sh`. See `docs/migration-joczbox.md`.
 
 ## Layout
 
