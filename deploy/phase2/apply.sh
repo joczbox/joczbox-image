@@ -28,18 +28,23 @@ fi
 GW_NS="${NS%-default}"
 [ "$GW_NS" = "$NS" ] && GW_NS="$NS"
 echo "== gateway namespace: $GW_NS =="
-# Remove routes mistakenly created in the sandbox namespace by older versions.
+# Routes are named per sandbox (<sandbox>-services) so several sandboxes can be
+# exposed simultaneously. Remove objects written by older versions: the shared
+# joczbox-services route and the sandbox-namespace copies.
+oc delete httproute -n "$GW_NS" joczbox-services --ignore-not-found >/dev/null 2>&1 || true
 oc delete httproute -n "$NS" joczbox-services --ignore-not-found >/dev/null 2>&1 || true
 oc delete backendtrafficpolicy -n "$NS" sandbox-1-streaming --ignore-not-found >/dev/null 2>&1 || true
 
 # Route the exposed hostnames to the OpenShell gateway.
 sed -e "s|__NAMESPACE__|$GW_NS|g" \
+    -e "s|__NAME__|$NAME|g" \
     -e "s|__WEB_EXPOSED_HOST__|$WEB_EXPOSED|g" \
     -e "s|__SVC_EXPOSED_HOST__|$SVC_EXPOSED|g" \
     "$ROOT/deploy/phase2/httproute.yaml" | oc apply -f -
 
 # Keep streaming connections alive through Envoy.
 sed -e "s|__NAMESPACE__|$GW_NS|g" \
+    -e "s|__NAME__|$NAME|g" \
     "$ROOT/deploy/phase2/timeout-policy.yaml" | oc apply -f -
 
 # Expose the loopback ports through the gateway (idempotent).
