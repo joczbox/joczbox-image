@@ -1,0 +1,62 @@
+## Per-session GitHub token
+
+`gh` state on the host is machine-global: `gh auth login` writes `~/.config/gh`
+plus the system keyring, so a login in any other session changes what
+`gh auth token` returns here. This workspace does not rely on it. Two variables
+make it independent:
+
+| Variable        | Value                                | Why                                                     |
+| --------------- | ------------------------------------ | ------------------------------------------------------- |
+| `GH_TOKEN`      | the token in `.opencode/tmp/gh.env`  | takes precedence over every `gh auth` login on the host |
+| `GH_CONFIG_DIR` | `.opencode/ghconfig` (in this root)  | gives `gh` a workspace-local config, not `~/.config/gh` |
+
+Paths below are relative to `__ORG_ROOT__`. None of these files is committed:
+`.opencode/` is a local working artifact.
+
+| Path                 | Mode | Contents                                      |
+| -------------------- | ---- | --------------------------------------------- |
+| `.opencode/session-env.sh` | 600 | exports `GH_CONFIG_DIR`, sources `tmp/gh.env` |
+| `.opencode/tmp/gh.env`     | 600 | `GH_TOKEN=<token>` and nothing else           |
+| `.opencode/ghconfig/`      | 700 | isolated `gh` config; `hosts.yml` holds the token |
+
+Create the token file once, with restrictive permissions from the start:
+
+```sh
+( umask 077; printf 'GH_TOKEN=%s\n' '<token>' > __ORG_ROOT__/.opencode/tmp/gh.env )
+```
+
+`session-env.sh` — created by `oczjflow init __HOST__/__ORG__`, and left untouched if it
+already exists:
+
+```sh
+ORG=__ORG_ROOT__
+export GH_CONFIG_DIR="$ORG/.opencode/ghconfig"
+if [[ -f "$ORG/.opencode/tmp/gh.env" ]]; then
+  set -a
+  . "$ORG/.opencode/tmp/gh.env"
+  set +a
+fi
+```
+
+Optionally authenticate the isolated config so `gh auth status` inside this
+workspace reports this workspace's account:
+
+```sh
+. __ORG_ROOT__/.opencode/session-env.sh
+printf '%s\n' "$GH_TOKEN" | \
+  GH_CONFIG_DIR="$GH_CONFIG_DIR" gh auth login --with-token
+```
+
+Rules:
+
+- Source `session-env.sh` in every tab of the `__SESSION__` session before running
+  anything that calls `gh` or pushes over `https`; the `Procedure` step below
+  does this once per tab and the shell is reused.
+- Never run a bare `gh auth login` for this workspace — it rewrites the global
+  config. Use the `GH_CONFIG_DIR=...` form above.
+- Scripts MUST read the token from `GH_TOKEN`, never from `gh auth token`
+  (which may resolve the keyring entry written by another session).
+- On rotation: update `.opencode/tmp/gh.env`, re-source `session-env.sh` in each
+  tab, and re-run the `gh auth login --with-token` line. Anything outside this
+  workspace that consumes the same token (CI, cluster Secrets, deploy scripts)
+  is updated separately.

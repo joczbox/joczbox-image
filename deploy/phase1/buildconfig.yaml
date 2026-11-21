@@ -1,0 +1,25 @@
+apiVersion: image.openshift.io/v1
+kind: ImageStream
+metadata:
+  name: joczbox-image
+  namespace: joczbox
+---
+apiVersion: build.openshift.io/v1
+kind: BuildConfig
+metadata:
+  name: joczbox-image
+  namespace: joczbox
+  labels:
+    app.kubernetes.io/part-of: joczbox
+spec:
+  source:
+    type: Binary
+  strategy:
+    type: Docker
+    dockerStrategy:
+      dockerfilePath: Containerfile.k8s
+  output:
+    to:
+      kind: ImageStreamTag
+      name: joczbox-image:latest
+  triggers: []

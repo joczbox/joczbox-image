@@ -1,0 +1,234 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+
+<!-- Ownership: oczjflow maintains only the region between the BEGIN/END
+     oczjflow markers written by `oczjflow init`; content outside those markers
+     (for example unbound-force's Convention Packs section or SpecKit's SPECKIT
+     block) is preserved by init. -->
+
+# AGENTS.md — __ORG__ organization workspace
+
+This directory (`__ORG_ROOT__`) is the workspace root for local clones of the
+`__HOST__/__ORG__` repositories. It is not itself a git repository; each immediate
+subdirectory is a separate repository clone.
+
+## Project Overview
+
+This workspace holds local clones of the `__HOST__/__ORG__` repositories and the
+shared Zellij and OpenCode setup used to work on them.
+
+__REPO_TABLE__
+
+## Worktrees
+
+Internal workspace worktrees live outside this organization root, scoped by
+organization:
+
+```text
+__WORKTREE_ROOT__/__HOST__/__ORG__/<repo>-<role>
+```
+
+Rules:
+
+- A worktree is a linked checkout of the same repository, not a separate clone.
+- Keep worktrees outside the org root so indexers do not pick up duplicate
+  trees.
+- Each worktree MUST have a distinct branch; Git forbids checking out the same
+  branch in two worktrees.
+- A worktree is not a new scope: use the repository's tab and run commands with
+  `git -C <worktree>`, never from a new tab.
+
+## Mandatory rule: use the `__SESSION__` Zellij session
+
+All shell commands that read or modify a project repository under this directory
+MUST run in the Zellij session named **`__SESSION__`** (fully qualified:
+`host:org`), in the tab whose name
+exactly matches the repository directory name.
+
+Top-level work that does not belong to a single project repository — org-wide
+files and documentation, cross-repository coordination, or shared setup performed
+from this directory — MUST run in the **`organization`** tab.
+
+__TAB_TABLE__
+
+Do not run project or org-level commands in another Zellij session (for example
+`zj3`), and do not run them in a plain shell outside Zellij. Use the
+`organization` tab only for work that does not belong in a single repository
+tab, and never use a repository tab for org-wide work.
+
+When another `__ORG__` repository is cloned into this directory, add a tab named
+after the clone's directory name and add a row to the tables above (re-running
+`oczjflow init __HOST__/__ORG__` regenerates this file). The `organization` tab is the
+only tab whose name is not a repository directory.
+
+If the required tab does not exist, create it **before** executing any shell
+command for that scope. Do not create a duplicate tab when one already exists.
+
+__SESSION_TOKEN_SECTION__
+## Procedure
+
+Set the tab name and root. For a project repository, the tab name is the first
+path component below this directory. For org-wide work, use the `organization`
+tab rooted at this directory.
+
+```sh
+SESSION=__SESSION__
+ORG=__ORG_ROOT__
+repo=__FIRST_REPO__                # repository directory / tab name
+root="$ORG/$repo"
+
+# Or, for a worktree of a repository (same tab):
+# root=__WORKTREE_ROOT__/__HOST__/__ORG__/<repo>-<role>
+
+# Or, for top-level org-wide work:
+# repo=organization
+# root="$ORG"
+```
+
+1. Ensure the session is running. In the OpenShell sandbox the session is
+   created in the Zellij **web UI** (CLI-created sessions are not web-shareable
+   in zellij 0.46). If the web session has a generated name, rename it once:
+
+   ```sh
+   zellij action rename-session "$SESSION"
+   ```
+
+   Then verify it is present:
+
+   ```sh
+   zellij list-sessions -s | grep -qx "$SESSION"
+   ```
+
+2. Check whether the matching tab exists:
+
+   ```sh
+   zellij --session "$SESSION" action query-tab-names
+   ```
+
+3. Create the tab when it is missing, rooted at `$root` (the repository
+   directory, or the org root for the `organization` tab):
+
+   ```sh
+   zellij --session "$SESSION" action query-tab-names | grep -qx "$repo" || \
+     zellij --session "$SESSION" action new-tab \
+       --name "$repo" --cwd "$root" --no-focus
+   ```
+
+   Wait for the tab's shell prompt to appear before sending input.
+
+   Caveat: on a session that has never been attached by a client, zellij
+   silently ignores `action new-tab` — after creating a tab, verify it with
+   `query-tab-names`. For bulk creation on a detached session, use
+   `oczjflow tabs <host>/<org>`, which applies a tab layout at session
+   creation instead.
+
+4. Resolve the tab's terminal pane:
+
+   ```sh
+   pane=$(zellij --session "$SESSION" action list-panes -t -j \
+     | jq -r --arg t "$repo" \
+       '.[] | select((.is_plugin|not) and .tab_name==$t) | "terminal_\(.id)"' \
+     | head -n1)
+   ```
+
+5. Export the per-org session environment once in this tab's shell (the shell
+   is reused, so once is enough). This is what makes `GH_TOKEN` /
+   `GH_CONFIG_DIR` independent of any `gh auth` login elsewhere on the machine:
+
+   ```sh
+   zellij --session "$SESSION" action write-chars -p "$pane" \
+     " . \"$ORG/.opencode/session-env.sh\""
+   zellij --session "$SESSION" action send-keys -p "$pane" Enter
+   ```
+
+   Then run commands in that pane and capture the result from it:
+
+   ```sh
+   zellij --session "$SESSION" action write-chars -p "$pane" \
+     " cd \"$root\" && <command>"
+   zellij --session "$SESSION" action send-keys -p "$pane" Enter
+
+   # After the command finishes (or when the output reaches a unique marker):
+   mkdir -p "$root/.opencode/tmp"
+   zellij --session "$SESSION" action dump-screen -p "$pane" -f \
+     --path "$root/.opencode/tmp/zellij-pane-$repo.txt"
+   ```
+
+   Use unique start/end markers when parsing output from `dump-screen`, for
+   example:
+
+   ```sh
+   zellij --session "$SESSION" action write-chars -p "$pane" \
+     ' echo __CMD_START__; cd "$root" && <command>; echo __CMD_END__'
+   ```
+
+   For scripted work, follow "Scripts executed in a tab" below: store the script
+   in `.opencode/scripts` and `cat` it before execution.
+
+6. Reuse the tab and its shell for subsequent commands so the working
+   directory and environment persist. Keep one tab per repository, plus the
+   single `organization` tab for top-level work.
+
+## Scripts executed in a tab
+
+Any script created to perform work and run in a Zellij tab MUST be stored inside
+that tab's workspace, not in `/tmp`:
+
+```text
+<tab-workspace>/.opencode/scripts/<name>.sh
+```
+
+- `organization` tab workspace → `__ORG_ROOT__`
+- repository tab workspace → `__ORG_ROOT__/<repo>`
+- worktree workspace → `__WORKTREE_ROOT__/__HOST__/__ORG__/<worktree>`
+
+Create the directory if needed and keep the script after execution for future
+reference.
+
+Before running a script, `cat` it in the target pane so the work is visible, then
+run it from the stored path in the same pane:
+
+```sh
+script="$root/.opencode/scripts/<name>.sh"
+
+zellij --session "$SESSION" action write-chars -p "$pane" " cat \"$script\""
+zellij --session "$SESSION" action send-keys -p "$pane" Enter
+
+zellij --session "$SESSION" action write-chars -p "$pane" " bash \"$script\""
+zellij --session "$SESSION" action send-keys -p "$pane" Enter
+```
+
+The `cat` step is mandatory, even for short scripts. Do not execute a work script
+from outside the target tab or from a temporary directory. Scripts are local
+working artifacts; leave them in place for future reference.
+
+## Temporary files
+
+Temporary and disposable artifacts (command-output captures, logs, scratch
+files) MUST be stored inside the tab workspace's `.opencode/tmp` directory,
+not in `/tmp`:
+
+```text
+<tab-workspace>/.opencode/tmp/
+```
+
+- `organization` tab workspace → `__ORG_ROOT__/.opencode/tmp`
+- repository tab workspace → `__ORG_ROOT__/<repo>/.opencode/tmp`
+- worktree workspace → `__WORKTREE_ROOT__/__HOST__/__ORG__/<worktree>/.opencode/tmp`
+
+Create the directory if needed (`mkdir -p`) before writing to it. This includes
+`dump-screen` captures, script logs, and any intermediate output that only
+needs to outlive a single command. `/tmp` (including `/tmp/opencode`) must not
+be used for project artifacts. `.opencode/tmp` is a local working artifact
+covered by the same exclude rule as `.opencode/` above.
+
+`.opencode/` inside a code clone is a local working artifact: it is not
+committed. Keep it out of `git status` with the clone's local
+`.git/info/exclude` (never by editing the tracked `.gitignore`).
+
+The only commands that may run outside the target tab are Zellij control
+commands themselves (`list-sessions`, `action list-tabs`, `action list-panes`,
+`action new-tab`, `action query-tab-names`, `action dump-screen`, etc.) and
+`oczjflow` itself.
+
+<!-- generated by oczjflow __OCZJFLOW_VERSION__; check staleness with:
+     oczjflow status __HOST__/__ORG__ -->

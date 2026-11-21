@@ -1,0 +1,18 @@
+# Example static RoleBinding. Prefer the automated path:
+#   bash deploy/phase1/ensure-image-pull.sh
+# which discovers every namespace hosting the sandbox service account and
+# grants system:image-puller for joczbox. Use this manifest only when you
+# need a reviewed, fixed binding.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: joczbox-image-image-puller
+  namespace: joczbox
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: system:image-puller
+subjects:
+  - kind: ServiceAccount
+    name: openshell-gateway-sandbox
+    namespace: openshell-example-default

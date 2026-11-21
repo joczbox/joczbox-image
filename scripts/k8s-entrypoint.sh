@@ -1,0 +1,203 @@
+#!/usr/bin/env bash
+# Local OpenShell sandbox supervisor: zellij web (8082) + opencode serve (4096).
+set -uo pipefail
+
+# The sandbox runtime can override HOME; pin the image home so OpenCode and
+# replicator use the paths the entrypoint configures.
+export HOME=/sandbox/home
+
+SESSION="${ZELLIJ_SESSION:-uf-sandbox}"
+ZELLIJ_PORT="${ZELLIJ_WEB_PORT:-8082}"
+OPENCODE_PORT="${OPENCODE_PORT:-4096}"
+OPENCODE_SERVICE_PORT="${OPENCODE_SERVICE_PORT:-15000}"
+TOKENS=/sandbox/tokens.env
+: >"$TOKENS"
+
+# gnu zellij; the sandbox seccomp is default-allow (no shim).
+ZJ=(/usr/local/bin/zellij)
+
+mkdir -p "$XDG_CONFIG_HOME/zellij" "$XDG_CACHE_HOME/zellij" \
+         "$XDG_CONFIG_HOME/opencode" "$XDG_DATA_HOME" "$XDG_STATE_HOME"
+
+# Optional seed volume: a read-only PVC mounted at /seed via the Kubernetes
+# driver_config (requires allow_driver_config=true on the gateway). The seed
+# runs before OpenCode starts; seed.sh can populate /sandbox/src or
+# /sandbox/worktrees. A /seed/workspace tree is copied as a fallback.
+if [ -d /seed ]; then
+  if [ -x /seed/seed.sh ]; then
+    /seed/seed.sh >/sandbox/seed.log 2>&1 || true
+  elif [ -d /seed/workspace ]; then
+    cp -a /seed/workspace/. /sandbox/ 2>/dev/null || true
+  fi
+fi
+
+# Install the baked UF OpenCode kit globally (commands/agents/skills) and the
+# project .specify tree so /uf.*, /speckit.*, and /opsx-* work in the sandbox.
+if [ -d /usr/local/share/uf/opencode/commands ]; then
+  mkdir -p "$XDG_CONFIG_HOME/opencode/commands" \
+           "$XDG_CONFIG_HOME/opencode/agents" \
+           "$XDG_CONFIG_HOME/opencode/skills"
+  cp -a /usr/local/share/uf/opencode/commands/. "$XDG_CONFIG_HOME/opencode/commands/"
+  cp -a /usr/local/share/uf/opencode/agents/. "$XDG_CONFIG_HOME/opencode/agents/"
+  cp -a /usr/local/share/uf/opencode/skills/. "$XDG_CONFIG_HOME/opencode/skills/"
+fi
+if [ -d /usr/local/share/uf/specify ] && [ ! -d /sandbox/.specify ]; then
+  cp -a /usr/local/share/uf/specify /sandbox/.specify
+fi
+# Project plugins back the uf.* workflow commands (invoke-agent, review-dispatch,
+# uf-workflow, uf-finale).
+if [ -d /usr/local/share/uf/opencode/plugins ]; then
+  mkdir -p /sandbox/.opencode
+  cp -a /usr/local/share/uf/opencode/plugins /sandbox/.opencode/plugins
+  cp -a /usr/local/share/uf/opencode/node_modules /sandbox/.opencode/node_modules
+  cp -a /usr/local/share/uf/opencode/uf /sandbox/.opencode/uf
+  cp -a /usr/local/share/uf/opencode/lib /sandbox/.opencode/lib
+  cp -a /usr/local/share/uf/opencode/references /sandbox/.opencode/references
+  cp -a /usr/local/share/uf/opencode/package.json /sandbox/.opencode/ 2>/dev/null || true
+  cp -a /usr/local/share/uf/opencode/dcp.jsonc /sandbox/.opencode/ 2>/dev/null || true
+fi
+# Replicator MCP: initialize the per-user config/database (idempotent).
+if command -v replicator >/dev/null 2>&1; then
+  replicator setup > /sandbox/replicator-setup.log 2>&1 || true
+fi
+cat >"$XDG_CONFIG_HOME/zellij/config.kdl" <<'EOF'
+web_server false
+web_sharing "on"
+default_shell "bash"
+EOF
+
+# OpenCode config: Dewey MCP (in-container) + the lab LLM.
+# The lab endpoint is OpenAI-compatible (/v1/chat/completions); the model list
+# is served at /v1/models. Override with OPENCODE_LLM_BASE_URL/MODEL/API_KEY.
+OPENCODE_LLM_BASE_URL="${OPENCODE_LLM_BASE_URL:-http://10.0.0.20:8080/v1}"
+OPENCODE_LLM_MODEL="${OPENCODE_LLM_MODEL:-ISTA-DASLab/Qwen3.8-27B-GSQ-RCO-GGUF:IQ3_S}"
+OPENCODE_LLM_API_KEY="${OPENCODE_LLM_API_KEY:-local}"
+cat >"$XDG_CONFIG_HOME/opencode/opencode.json" <<EOF
+{
+  "mcp": {
+    "dewey": {
+      "type": "remote",
+      "url": "http://127.0.0.1:3333/mcp/"
+    },
+    "replicator": {
+      "type": "local",
+      "command": ["/usr/local/bin/replicator", "serve"],
+      "enabled": true
+    }
+  },
+  "provider": {
+    "lab": {
+      "npm": "@ai-sdk/openai-compatible",
+      "name": "Lab LLM",
+      "options": {
+        "baseURL": "$OPENCODE_LLM_BASE_URL",
+        "apiKey": "$OPENCODE_LLM_API_KEY"
+      },
+      "models": {
+        "$OPENCODE_LLM_MODEL": { "name": "Lab model" }
+      }
+    }
+  },
+  "model": "lab/$OPENCODE_LLM_MODEL",
+  "plugin": [
+    "/sandbox/.opencode/plugins/invoke-agent/index.ts",
+    "/sandbox/.opencode/plugins/review-dispatch/index.ts",
+    "/sandbox/.opencode/plugins/uf-workflow/index.ts",
+    "/sandbox/.opencode/plugins/uf-finale/index.ts"
+  ]
+}
+EOF
+
+# Optional OpenCode project root (e.g. an org root or repo seeded into the
+# workspace). The directory must exist when the service starts.
+if [ -n "${OPENCODE_PROJECT_DIR:-}" ] && [ -d "$OPENCODE_PROJECT_DIR" ]; then
+  cd "$OPENCODE_PROJECT_DIR"
+fi
+
+# Web server first, then the session, so the session server owns the panes
+# from the start (web_sharing applies to new sessions).
+"${ZJ[@]}" web --stop >/dev/null 2>&1 || true
+"${ZJ[@]}" web --start -d --ip 127.0.0.1 --port "$ZELLIJ_PORT"
+sleep 2
+"${ZJ[@]}" web --status || true
+
+# Zellij 0.46: a session created by the CLI is not registered with the web
+# server's client registry (web clients log "Unknown web_client_id" and
+# reconnect forever). Create sessions from the web client instead. Set
+# ZELLIJ_PRELOAD_SESSION=1 to opt back into a CLI-created default session.
+if [ "${ZELLIJ_PRELOAD_SESSION:-0}" = "1" ]; then
+  "${ZJ[@]}" attach --create-background "$SESSION" >/dev/null 2>&1 || true
+  sleep 1
+fi
+
+ZTOK_OUT="$("${ZJ[@]}" web --create-token 2>&1 || true)"
+printf '%s\n' "$ZTOK_OUT" > /sandbox/zellij-web-token.txt
+ZTOK="$(printf '%s\n' "$ZTOK_OUT" | awk '/^token_[0-9]+:/ {print $2}' | tail -1)"
+printf 'ZELLIJ_WEB_TOKEN=%s\n' "$ZTOK" >>"$TOKENS"
+printf 'ZELLIJ_WEB_URL=http://127.0.0.1:%s/\n' "$ZELLIJ_PORT" >>"$TOKENS"
+
+# Dewey: single in-container knowledge server over the workspace vault.
+# Semantic search needs the lab embedding endpoint; when the sandbox egress
+# policy blocks it (Phase 1), start in degraded keyword mode instead of
+# exiting so the MCP tools remain available.
+if command -v dewey >/dev/null 2>&1; then
+  DEWEY_ARGS=(serve --vault /sandbox --http 127.0.0.1:3333)
+  DEWEY_MODE=embeddings
+  DEWEY_MODEL="${DEWEY_EMBEDDING_MODEL:-granite-embedding:30m}"
+  DEWEY_TAGS="$(curl -fsS -m 3 "${DEWEY_EMBEDDING_ENDPOINT:-http://10.0.0.20:11434}/api/tags" 2>/dev/null || true)"
+  if ! printf '%s' "$DEWEY_TAGS" | grep -Fq "\"$DEWEY_MODEL\""; then
+    DEWEY_ARGS+=(--no-embeddings)
+    DEWEY_MODE=keyword
+  fi
+  dewey "${DEWEY_ARGS[@]}" > /sandbox/dewey.log 2>&1 &
+  DEWEY_PID=$!
+  printf 'DEWEY_URL=http://127.0.0.1:3333/mcp/\n' >>"$TOKENS"
+  printf 'DEWEY_MODE=%s\n' "$DEWEY_MODE" >>"$TOKENS"
+  printf 'DEWEY_MODEL=%s\n' "$DEWEY_MODEL" >>"$TOKENS"
+else
+  DEWEY_PID=""
+fi
+
+# OpenCode 2.3.2: the 4096 process is the web client; the service is the
+# backend the browser pairs with. Run the service ourselves on a pinned port
+# (the `service start` helper picks an ephemeral port and ignores service.json
+# on restart), so the OpenShell forward and pairing links are deterministic.
+opencode service set port "$OPENCODE_SERVICE_PORT" >/dev/null 2>&1 || true
+opencode service stop >/dev/null 2>&1 || true
+CORS_ARGS=()
+if [ -n "${OPENCODE_WEB_ORIGIN:-}" ]; then
+  CORS_ARGS=(--cors "$OPENCODE_WEB_ORIGIN")
+fi
+opencode serve --service --hostname 127.0.0.1 --port "$OPENCODE_SERVICE_PORT" \
+  "${CORS_ARGS[@]}" > /sandbox/opencode-service.log 2>&1 &
+SERVICE_PID=$!
+for i in $(seq 1 30); do
+  grep -q 'server listening' /sandbox/opencode-service.log 2>/dev/null && break
+  sleep 1
+done
+printf 'OPENCODE_SERVICE_URL=http://127.0.0.1:%s/\n' "$OPENCODE_SERVICE_PORT" >>"$TOKENS"
+printf 'OPENCODE_PAIR_URL=%s\n' "${OPENCODE_PAIR_URL:-}" >>"$TOKENS"
+
+# OpenCode 2.3.2: honour a supplied OPENCODE_SERVER_PASSWORD (from a Secret via
+# `sandbox create --env-from`); otherwise use the generated one from the log.
+OCPASS="${OPENCODE_SERVER_PASSWORD:-}"
+opencode serve --hostname 0.0.0.0 --port "$OPENCODE_PORT" --print-logs \
+  > /sandbox/opencode.log 2>&1 &
+OPID=$!
+if [ -z "$OCPASS" ]; then
+  for i in $(seq 1 30); do
+    grep -q 'server password' /sandbox/opencode.log 2>/dev/null && break
+    sleep 1
+  done
+  OCPASS="$(grep -oE 'server password [A-Za-z0-9_-]+' /sandbox/opencode.log | awk '{print $3}' | tail -1)"
+fi
+printf 'OPENCODE_SERVER_PASSWORD=%s\n' "$OCPASS" >>"$TOKENS"
+grep -iE 'token|password|http|listening' /sandbox/opencode.log >>"$TOKENS" 2>/dev/null || true
+printf 'OPENCODE_URL=http://127.0.0.1:%s/\n' "$OPENCODE_PORT" >>"$TOKENS"
+
+echo "== sandbox tokens =="
+cat "$TOKENS"
+
+cleanup() { kill "$OPID" 2>/dev/null || true; [ -n "${SERVICE_PID:-}" ] && kill "$SERVICE_PID" 2>/dev/null || true; [ -n "${DEWEY_PID:-}" ] && kill "$DEWEY_PID" 2>/dev/null || true; "${ZJ[@]}" web --stop >/dev/null 2>&1 || true; }
+trap cleanup EXIT INT TERM
+wait "$OPID"

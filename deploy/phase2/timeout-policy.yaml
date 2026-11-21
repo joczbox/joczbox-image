@@ -1,0 +1,18 @@
+# Keep WebSocket/SSE streams open through the Envoy gateway.
+# Envoy's default request timeout is short; disable it and rely on the
+# connection idle timeout for cleanup.
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: BackendTrafficPolicy
+metadata:
+  name: sandbox-1-streaming
+  namespace: __NAMESPACE__
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: joczbox-services
+  timeout:
+    http:
+      requestTimeout: "0s"
+      connectionIdleTimeout: "1h"
+      maxStreamDuration: "0s"

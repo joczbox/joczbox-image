@@ -1,0 +1,625 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
+# oczjflow — org-centric zellij workflow manager.
+#
+# Extracts the unbound-force / jumpstarter-dev org workflow into a reusable
+# procedure: render and install an AGENTS.md at any org root, ensure the
+# per-org zellij session and per-repo tabs exist, and report drift.
+#
+# Usage:
+#   oczjflow gen <org>      Render AGENTS.md for <org> to stdout
+#   oczjflow init <org>     Install/refresh AGENTS.md at the org root
+#   oczjflow tabs <org>     Ensure session + organization tab + one tab per repo
+#   oczjflow status <org>   Drift report: clones vs tabs vs AGENTS.md
+#   oczjflow repos <org>    List the clone directories considered in scope
+#   oczjflow scaffold <org> Create GitHub session scaffolding only (no AGENTS.md write)
+#   oczjflow worktrees <org>  Refresh + list opencode worktrees for each clone
+#
+# Options:
+#   --github   Enable the GitHub token contract for a workspace whose clones are
+#              hosted elsewhere but whose repository has a github.com remote
+#              (writes the <org-root>/.oczjflow-github marker; honoured by
+#              gen/init/scaffold/status)
+#
+# <org> is resolved in one of three ways:
+#   - an absolute org-root path
+#   - "<host>/<org>", e.g. "codeberg.org/forgejo" → /wip/src/codeberg.org/forgejo
+#   - a bare "<org>", searched under every configured host root; must be unique
+#     (e.g. "o3de" → /wip/src/github.com/o3de)
+#
+# Clones may be excluded per-org via <org-root>/.oczjflow-ignore
+# (one grep -E pattern per line, matched against directory names).
+
+set -euo pipefail
+
+OCZJFLOW_ROOT="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"
+TEMPLATE="$OCZJFLOW_ROOT/templates/AGENTS.md.tmpl"
+SRC_ROOT=${OCZJFLOW_SRC_ROOT:-/sandbox/src}
+# Sandbox worktree root (outside the org root, like /wip/worktrees on the host).
+WT_ROOT=${OCZJFLOW_WORKTREE_ROOT:-/sandbox/worktrees}
+# Git hosting services whose org workspaces live at /wip/src/<host>/<org>.
+# Extend this list when adding another hosting service.
+HOSTS=(github.com codeberg.org gitlab.com gogs src.fedoraproject.org)
+
+die() { echo "oczjflow: $*" >&2; exit 1; }
+
+host_for_path() {
+  local p=${1#"$SRC_ROOT"/}
+  if [[ $p == "$1" || $p != */* ]]; then
+    echo unknown-host
+  else
+    echo "${p%%/*}"
+  fi
+}
+
+resolve_org_root() {
+  local arg=$1 host matches=()
+  if [[ $arg == /* ]]; then
+    ORG_ROOT=$arg
+    HOST=$(host_for_path "$ORG_ROOT")
+  elif [[ $arg == */* ]]; then
+    HOST=${arg%%/*}
+    ORG_ROOT=$SRC_ROOT/$arg
+  else
+    # Bare org name: search every configured host root.
+    for host in "${HOSTS[@]}"; do
+      [[ -d $SRC_ROOT/$host/$arg ]] && matches+=("$SRC_ROOT/$host/$arg")
+    done
+    case ${#matches[@]} in
+      1) ORG_ROOT=${matches[0]} ;;
+      0) die "org '$arg' not found under any host root: ${HOSTS[*]}" ;;
+      *) die "org '$arg' is ambiguous, matches:
+${matches[*]}
+use '<host>/<org>' to disambiguate" ;;
+    esac
+    HOST=$(host_for_path "$ORG_ROOT")
+  fi
+  [[ -d $ORG_ROOT ]] || die "org root not found: $ORG_ROOT"
+  ORG=$(basename "$ORG_ROOT")
+  # Fully qualified session name (Option A): every org workspace gets a
+  # zellij session named "<host>:<org>" so same-named orgs on different
+  # hosting services never collide. Zellij forbids '/' in session names,
+  # so the host/org separator is ':' (scp-style).
+  SESSION=${OCZJFLOW_SESSION:-$HOST:$ORG}
+}
+
+# Repos in scope: immediate subdirectories that are git repositories, minus
+# any excluded by <org-root>/.oczjflow-ignore.
+list_repos() {
+  local d ignore_file=()
+  [[ -f $ORG_ROOT/.oczjflow-ignore ]] && ignore_file=("$ORG_ROOT/.oczjflow-ignore")
+  for d in "$ORG_ROOT"/*/; do
+    d=${d%/}
+    [[ -e $d/.git ]] || continue
+    local name=${d##*/}
+    if [[ ${#ignore_file[@]} -gt 0 ]] \
+       && grep -Eqf "${ignore_file[0]}" <<<"$name"; then
+      continue
+    fi
+    printf '%s\n' "$name"
+  done | sort
+}
+
+# oczjflow version identifier: commit hash plus a dirty marker when the
+# working tree has uncommitted changes. Stamped into every generated
+# AGENTS.md so sessions can detect staleness against the current checkout.
+oczjflow_version() {
+  git -C "$OCZJFLOW_ROOT" describe --always --dirty 2>/dev/null || echo unknown
+}
+
+# Ownership markers for the org-root AGENTS.md. init replaces only the region
+# between these markers and preserves everything outside them: uf appends its
+# "Convention Packs" section at EOF and SpecKit appends/replaces its own
+# SPECKIT-delimited block at EOF, both of which therefore live outside this
+# region and survive re-rendering.
+OCZJ_BEGIN='<!-- BEGIN oczjflow -->'
+OCZJ_END='<!-- END oczjflow -->'
+
+# The per-session GitHub token contract is enabled for github.com orgs by
+# default. A workspace whose clones are hosted elsewhere but whose repository
+# has a github.com remote can opt in explicitly: '--github' writes the marker
+# file below, and gen/init/scaffold/status honour it from then on.
+github_contract_enabled() {
+  [[ ${FORCE_GITHUB:-0} == 1 ]] \
+    || [[ $HOST == github.com ]] \
+    || [[ -f $ORG_ROOT/.oczjflow-github ]]
+}
+
+enable_github_contract() {
+  local marker=$ORG_ROOT/.oczjflow-github
+  [[ -f $marker ]] && return 0
+  echo "GitHub token contract enabled for this workspace (host $HOST)." >"$marker"
+  echo "github contract: enabled for this workspace ($marker)"
+}
+
+render() {
+  local repos first_repo repo_table tab_table token_section="" token_template
+  repos=$(list_repos)
+  first_repo=$(head -n1 <<<"$repos")
+  first_repo=${first_repo:-organization}
+
+  repo_table="Repositories currently cloned (each gets its own tab):"
+  tab_table="| Scope                          | Zellij tab      |
+| ------------------------------ | --------------- |
+| This directory / org-wide work | \`organization\`  |"
+  while IFS= read -r repo; do
+    [[ -n $repo ]] || continue
+    repo_table+=$'\n'"- \`$repo/\`"
+    tab_table+=$'\n'"| \`$repo/\`                      | \`$repo\`        |"
+  done <<<"$repos"
+  tab_table+=$'\n'"| \`/wip/worktrees/$HOST/$ORG/*\` (worktrees) | the repository's tab |"
+
+  # The per-session token contract is GitHub-specific (or opted in per org).
+  if github_contract_enabled; then
+    token_template="$OCZJFLOW_ROOT/templates/session-gh-token.md.tmpl"
+    [[ -f $token_template ]] || die "missing $token_template"
+    token_section=$(<"$token_template")
+    token_section=${token_section//__ORG_ROOT__/"$ORG_ROOT"}
+    token_section=${token_section//__HOST__/"$HOST"}
+    token_section=${token_section//__ORG__/"$ORG"}
+    token_section=${token_section//__SESSION__/"$SESSION"}
+  fi
+
+  # Substitute the scalar placeholders with bash parameter expansion, not sed
+  # s///: sed interprets '&', '\' and '|' in the replacement, so an org path
+  # containing '&' would corrupt the output. Bash replacements are literal.
+  # (The token section below deliberately keeps its ENVIRON/awk path — do not
+  # convert it to awk -v or sed, which decode '\n' in shell snippets.)
+  local rendered
+  rendered=$(<"$TEMPLATE")
+  rendered=${rendered//__ORG_ROOT__/$ORG_ROOT}
+  rendered=${rendered//__HOST__/$HOST}
+  rendered=${rendered//__ORG__/$ORG}
+  rendered=${rendered//__SESSION__/$SESSION}
+  rendered=${rendered//__WORKTREE_ROOT__/$WT_ROOT}
+  rendered=${rendered//__FIRST_REPO__/$first_repo}
+  rendered=${rendered//__OCZJFLOW_VERSION__/$(oczjflow_version)}
+  printf '%s\n' "$OCZJ_BEGIN"
+  printf '%s\n' "$rendered" \
+    | TOKEN_SECTION="$token_section" awk -v rt="$repo_table" -v tt="$tab_table" '
+        /^__REPO_TABLE__$/ { print rt; next }
+        /^__TAB_TABLE__$/  { print tt; next }
+        /^__SESSION_TOKEN_SECTION__$/ {
+          if (ENVIRON["TOKEN_SECTION"] != "") {
+            print ENVIRON["TOKEN_SECTION"]; print ""
+          }
+          next
+        }
+        { print }'
+  printf '%s\n' "$OCZJ_END"
+}
+
+cmd_gen() {
+  resolve_org_root "$1"
+  render
+}
+
+# Create the workspace-local GitHub session scaffolding. Never writes a token:
+# the token file is the user's to create (mode 600, `GH_TOKEN=...`).
+scaffold_session_env() {
+  if ! github_contract_enabled; then
+    echo "session env: skipped (host $HOST is not github.com; pass --github to enable the token contract)"
+    return 0
+  fi
+  local dir=$ORG_ROOT/.opencode
+  local envf=$dir/session-env.sh
+  mkdir -p "$dir/ghconfig" "$dir/tmp"
+  chmod 700 "$dir/ghconfig" "$dir/tmp"
+
+  if [[ -e $envf ]]; then
+    echo "session env: kept $envf"
+  else
+    (
+      umask 077
+      cat >"$envf" <<'ENV'
+# Per-org-session environment for the __ORG__ zellij workspace.
+# Source this in every tab of the `__ORG__` session:
+#   . __ORG_ROOT__/.opencode/session-env.sh
+# GH_TOKEN takes precedence over any global `gh auth login` on this machine.
+ORG=__ORG_ROOT__
+# Sandbox tooling (jq, oczjflow) lives in /sandbox/bin; harmless elsewhere.
+case ":$PATH:" in *:/sandbox/bin:*) ;; *) PATH="/sandbox/bin:$PATH"; export PATH ;; esac
+export GH_CONFIG_DIR="$ORG/.opencode/ghconfig"
+if [[ -f "$ORG/.opencode/tmp/gh.env" ]]; then
+  set -a
+  . "$ORG/.opencode/tmp/gh.env"
+  set +a
+fi
+# Make git use the session token through gh's credential helper.
+if command -v gh >/dev/null 2>&1; then
+  gh auth setup-git >/dev/null 2>&1 || true
+fi
+ENV
+    )
+    sed -i -e "s|__ORG_ROOT__|$ORG_ROOT|g" -e "s|__ORG__|$ORG|g" "$envf"
+    chmod 600 "$envf"
+    echo "session env: wrote $envf"
+  fi
+
+  if [[ -f $dir/tmp/gh.env ]]; then
+    echo "session token: present ($dir/tmp/gh.env)"
+  else
+    echo "session token: MISSING — create it once with:"
+    echo "  ( umask 077; printf 'GH_TOKEN=%s\\n' '<token>' > $dir/tmp/gh.env )"
+  fi
+}
+
+# Keep the three newest AGENTS.md.bak-* backups, prune older ones.
+prune_backups() {
+  local old
+  while IFS= read -r old; do
+    [[ -n $old ]] || continue
+    rm -f "$old"
+    echo "pruned old backup: $old"
+  done < <(ls -1t "$ORG_ROOT"/AGENTS.md.bak-* 2>/dev/null | tail -n +4)
+}
+
+# Point opencode's worktree creation at the host-scoped worktree root.
+# Only sets worktree.directory when absent; never rewrites an existing value
+# and never touches other opencode.json settings.
+ensure_worktree_config() {
+  local file=$ORG_ROOT/opencode.json
+  local desired=$WT_ROOT/$HOST/$ORG
+  local tmp=$file.tmp.$$
+  if [[ ! -f $file ]]; then
+    printf '{\n  "$schema": "https://opencode.ai/config.json",\n  "worktree": {\n    "directory": "%s"\n  }\n}\n' \
+      "$desired" >"$file"
+    echo "opencode config: wrote $file (worktree.directory=$desired)"
+    return 0
+  fi
+  if ! jq -e . "$file" >/dev/null 2>&1; then
+    echo "opencode config: skipped $file (not plain JSON — add \"worktree\": {\"directory\": \"$desired\"} manually)" >&2
+    return 0
+  fi
+  local current
+  current=$(jq -r '.worktree.directory // empty' "$file")
+  if [[ $current == "$desired" ]]; then
+    echo "opencode config: worktree.directory already $desired"
+    return 0
+  fi
+  if [[ -n $current ]]; then
+    echo "opencode config: keeping existing worktree.directory=$current (wanted $desired)" >&2
+    return 0
+  fi
+  if jq --arg d "$desired" '.worktree = ((.worktree // {}) + {directory: $d})' \
+       "$file" >"$tmp"; then
+    mv "$tmp" "$file"
+    echo "opencode config: set worktree.directory=$desired in $file"
+  else
+    rm -f "$tmp"
+    echo "opencode config: failed to update $file" >&2
+  fi
+}
+
+# Merge a freshly rendered oczjflow region into an existing AGENTS.md.
+# stdout: merged content. Sets ADOPTION to region|legacy|foreign|fresh:
+#   region  - existing BEGIN/END markers found; replace the region in place
+#   legacy  - no markers but oczjflow stamp or uf/Speckit blocks found; drop
+#             the old rendered content, keep foreign blocks as the suffix
+#   foreign - no markers, stamp or known blocks; preserve the whole file as a
+#             prefix and append the region (nothing is lost)
+#   fresh   - no existing file
+compose_agents_file() {
+  local existing=$1 region_file=$2
+  local m_stamp m_speckit m_packs split stamp_end
+  ADOPTION=fresh
+  if [[ ! -f $existing ]]; then
+    cat "$region_file"
+    return 0
+  fi
+  local b e
+  b=$(grep -nF -- "$OCZJ_BEGIN" "$existing" | head -1 | cut -d: -f1)
+  e=$(grep -nF -- "$OCZJ_END" "$existing" | head -1 | cut -d: -f1)
+  if [[ -n $b && -n $e && $e -gt $b ]]; then
+    ADOPTION=region
+    head -n $((b - 1)) "$existing"
+    cat "$region_file"
+    tail -n +$((e + 1)) "$existing"
+    return 0
+  fi
+
+  m_stamp=$(grep -n '<!-- generated by oczjflow ' "$existing" | head -1 | cut -d: -f1)
+  m_speckit=$(grep -n '^<!-- SPECKIT START -->' "$existing" | head -1 | cut -d: -f1)
+  m_packs=$(grep -n '^## Convention Packs' "$existing" | head -1 | cut -d: -f1)
+  split=${m_stamp:-0}
+  local m
+  for m in "$m_speckit" "$m_packs"; do
+    [[ -n $m ]] || continue
+    if [[ $split -eq 0 || $m -lt $split ]]; then split=$m; fi
+  done
+
+  if [[ $split -gt 0 ]]; then
+    ADOPTION=legacy
+    cat "$region_file"
+    if [[ -n $m_stamp && $split -eq $m_stamp ]]; then
+      # Skip the whole legacy stamp comment (it ends on a line containing -->).
+      stamp_end=$(awk -v s="$split" 'NR >= s && /-->/ { print NR; exit }' "$existing")
+      tail -n +$((${stamp_end:-$split} + 1)) "$existing"
+    else
+      tail -n +"$split" "$existing"
+    fi
+  else
+    ADOPTION=foreign
+    cat "$existing"
+    [[ -s $existing ]] && printf '\n'
+    cat "$region_file"
+  fi
+}
+
+cmd_init() {
+  resolve_org_root "$1"
+  [[ ${FORCE_GITHUB:-0} == 1 ]] && enable_github_contract
+  local target=$ORG_ROOT/AGENTS.md
+  if [[ -f $target ]]; then
+    local bak=$target.bak-$(date +%Y%m%d-%H%M%S)
+    cp "$target" "$bak"
+    echo "backed up existing AGENTS.md -> $bak"
+    prune_backups
+  fi
+  # Render the region, then merge it into the existing file, and only move the
+  # result into place once both steps succeeded.
+  local tmp_region=$target.region.$$
+  local tmp_target=$target.tmp.$$
+  if ! render >"$tmp_region"; then
+    rm -f "$tmp_region"
+    die "render failed; $target left unchanged"
+  fi
+  if ! compose_agents_file "$target" "$tmp_region" >"$tmp_target"; then
+    rm -f "$tmp_region" "$tmp_target"
+    die "merge failed; $target left unchanged"
+  fi
+  rm -f "$tmp_region"
+  mv "$tmp_target" "$target"
+  echo "wrote $target (ownership: $ADOPTION)"
+  list_repos | sed 's/^/  repo: /'
+  scaffold_session_env
+  ensure_worktree_config
+}
+
+cmd_tabs() {
+  resolve_org_root "$1"
+  local session=$SESSION repo
+  if zellij list-sessions -s | grep -qx "$session"; then
+    echo "session: $session (running)"
+  elif [[ ${OCZJFLOW_ALLOW_DETACHED:-0} != 1 ]]; then
+    echo "session: $session (absent)" >&2
+    echo "  In the OpenShell sandbox, create a session in the Zellij web UI, rename it" >&2
+    echo "  (zellij action rename-session $session), then re-run: $0 tabs ${HOST}/${ORG}" >&2
+    echo "  Set OCZJFLOW_ALLOW_DETACHED=1 to create a detached CLI session instead" >&2
+    echo "  (CLI-created sessions are not web-shareable in zellij 0.46)." >&2
+    return 1
+  else
+    # Create the detached session with a layout so all tabs exist from birth:
+    # zellij silently ignores `action new-tab` on sessions that have never
+    # been attached by a client.
+    local layout=$ORG_ROOT/.opencode/tmp/oczjflow-tabs-layout.kdl
+    mkdir -p "$ORG_ROOT/.opencode/tmp"
+    # Wrap every tab in the bar plugins via default_tab_template. Bare tabs
+    # in a custom layout get no bars (only the first tab inherits zellij's
+    # built-in default), and the pre-0.46 `zellij:bars` + role syntax is
+    # silently dropped by zellij 0.46. `tab-bar`/`status-bar` are the
+    # canonical 0.46 locations.
+    {
+      echo 'layout {'
+      echo '    default_tab_template {'
+      echo '        pane size=1 borderless=true {'
+      echo '            plugin location="tab-bar"'
+      echo '        }'
+      echo '        children'
+      echo '        pane size=1 borderless=true {'
+      echo '            plugin location="status-bar"'
+      echo '        }'
+      echo '    }'
+      echo "    tab name=\"organization\" focus=true {"
+      echo "        pane cwd=\"$ORG_ROOT\""
+      echo '    }'
+      while IFS= read -r repo; do
+        [[ -n $repo ]] || continue
+        echo "    tab name=\"$repo\" {"
+        echo "        pane cwd=\"$ORG_ROOT/$repo\""
+        echo '    }'
+      done < <(list_repos)
+      echo '}'
+    } >"$layout"
+    echo "creating detached session with tab layout: $session"
+    zellij --layout "$layout" attach --create-background "$session"
+    sleep 1
+  fi
+  ensure_tab() {
+    local name=$1 cwd=$2
+    if zellij --session "$session" action query-tab-names | grep -qx "$name"; then
+      echo "  tab exists: $name"
+    else
+      echo "  creating tab: $name (cwd $cwd)"
+      zellij --session "$session" action new-tab \
+        --name "$name" --cwd "$cwd" --no-focus >/dev/null
+      sleep 0.3
+      if ! zellij --session "$session" action query-tab-names | grep -qx "$name"; then
+        echo "  WARNING: tab $name was NOT created — zellij ignores new-tab on" >&2
+        echo "  detached sessions. Attach once (zellij attach $session) and" >&2
+        echo "  re-run, or recreate: zellij delete-session -f $session && $0 tabs <org>" >&2
+        return 1
+      fi
+    fi
+  }
+  ensure_tab organization "$ORG_ROOT"
+  while IFS= read -r repo; do
+    [[ -n $repo ]] || continue
+    ensure_tab "$repo" "$ORG_ROOT/$repo"
+  done < <(list_repos)
+}
+
+cmd_status() {
+  resolve_org_root "$1"
+  local session=$SESSION repo
+  echo "== org: $ORG ($ORG_ROOT)"
+  if [[ -f $ORG_ROOT/AGENTS.md ]]; then
+    local file=$ORG_ROOT/AGENTS.md total b e region rlines foreign stamp current
+    total=$(wc -l <"$file")
+    current=$(oczjflow_version)
+    b=$(grep -nF -- "$OCZJ_BEGIN" "$file" | head -1 | cut -d: -f1)
+    e=$(grep -nF -- "$OCZJ_END" "$file" | head -1 | cut -d: -f1)
+    if [[ -n $b && -n $e && $e -gt $b ]]; then
+      region=$(sed -n "$((b + 1)),$((e - 1))p" "$file")
+      rlines=$(printf '%s\n' "$region" | wc -l)
+      foreign=$((total - rlines - 2))
+      [[ $foreign -lt 0 ]] && foreign=0
+      stamp=$(printf '%s\n' "$region" \
+        | sed -n 's/^<!-- generated by oczjflow \([^;]*\);.*/\1/p' | head -1)
+      if [[ -z $stamp ]]; then
+        echo "AGENTS.md: present ($total lines, oczjflow region has no stamp — rerun: oczjflow init $SESSION)"
+      elif [[ $stamp == "$current" ]]; then
+        echo "AGENTS.md: present ($total lines, oczjflow $stamp — up to date; $foreign lines outside the region preserved)"
+      else
+        echo "AGENTS.md: STALE (region generated by oczjflow $stamp, current checkout is $current — rerun: oczjflow init $SESSION)"
+      fi
+    else
+      stamp=$(sed -n 's/^<!-- generated by oczjflow \([^;]*\);.*/\1/p' "$file" | head -1)
+      if [[ -n $stamp ]]; then
+        echo "AGENTS.md: legacy layout ($total lines, no ownership markers, oczjflow $stamp — run: oczjflow init $SESSION to adopt; foreign content is preserved)"
+      else
+        echo "AGENTS.md: present ($total lines, no oczjflow region — foreign-owned; init appends an oczjflow region and preserves this content)"
+      fi
+    fi
+  else
+    echo "AGENTS.md: MISSING (run: oczjflow init $SESSION)"
+  fi
+  if zellij list-sessions -s 2>/dev/null | grep -qx "$session"; then
+    echo "session: $session (running)"
+  else
+    echo "session: $session (absent — the AGENTS.md procedure recreates it on demand)"
+  fi
+  # Legacy bare-name session left over from before host-qualified renaming.
+  if [[ $HOST != unknown-host ]] \
+     && zellij list-sessions -s 2>/dev/null | grep -qx "$ORG"; then
+    echo "WARNING: legacy session '$ORG' still exists; the current name is '$SESSION'."
+    echo "         Remove it with: zellij delete-session -f $ORG"
+  fi
+  # Pre-rename worktree root left in place after the host-scoped migration.
+  if [[ -d /wip/worktrees/$ORG ]]; then
+    echo "WARNING: legacy worktree root $WT_ROOT/$ORG exists; the scheme is"
+    echo "         $WT_ROOT/$HOST/$ORG — migrate worktrees with: git -C <worktree> worktree move <worktree> $WT_ROOT/$HOST/$ORG/<name>"
+  fi
+  echo "repos in scope:"
+  while IFS= read -r repo; do
+    [[ -n $repo ]] || continue
+    local state="no tab"
+    if zellij --session "$session" action query-tab-names 2>/dev/null \
+       | grep -qx "$repo"; then
+      state="tab ok"
+    fi
+    echo "  $repo: $state"
+  done < <(list_repos)
+
+  if github_contract_enabled; then
+    echo "github session env:"
+    local dir=$ORG_ROOT/.opencode
+    if [[ -f $dir/session-env.sh ]]; then
+      local env_mode
+      env_mode=$(stat -c %a "$dir/session-env.sh" 2>/dev/null || echo '?')
+      echo "  session-env.sh: present (mode $env_mode)"
+      [[ $env_mode != 600 ]] && {
+        echo "  WARNING: session-env.sh mode is $env_mode, should be 600"
+        echo "           fix with: chmod 600 $dir/session-env.sh"
+      }
+    else
+      echo "  session-env.sh: MISSING (run: oczjflow init $SESSION, or create it by hand)"
+    fi
+    if [[ -d $dir/ghconfig ]]; then
+      echo "  ghconfig: present (mode $(stat -c %a "$dir/ghconfig" 2>/dev/null || echo '?'))"
+    else
+      echo "  ghconfig: MISSING"
+    fi
+    if [[ -f $dir/tmp/gh.env ]]; then
+      local tok tok_mode
+      tok_mode=$(stat -c %a "$dir/tmp/gh.env" 2>/dev/null || echo '?')
+      tok=$(sed -n 's/^GH_TOKEN=//p' "$dir/tmp/gh.env" | head -1)
+      echo "  token file: present (mode $tok_mode, length ${#tok})"
+      [[ $tok_mode != 600 ]] && {
+        echo "  WARNING: token file mode is $tok_mode, should be 600"
+        echo "           fix with: chmod 600 $dir/tmp/gh.env"
+      }
+      if [[ -n $tok ]] && command -v gh >/dev/null; then
+        if GH_CONFIG_DIR="$dir/ghconfig" GH_TOKEN="$tok" \
+             gh auth status >/dev/null 2>&1; then
+          echo "  token: gh auth status ok"
+        else
+          echo "  token: gh auth status FAILED (expired, or missing repo scope)"
+        fi
+      fi
+    else
+      echo "  token file: MISSING ($dir/tmp/gh.env)"
+    fi
+  fi
+}
+
+cmd_repos() {
+  resolve_org_root "$1"
+  list_repos
+}
+
+# Create only the GitHub session scaffolding, without touching AGENTS.md.
+# Useful for orgs whose AGENTS.md is hand-written (not oczjflow-generated).
+cmd_scaffold() {
+  resolve_org_root "$1"
+  [[ ${FORCE_GITHUB:-0} == 1 ]] && enable_github_contract
+  scaffold_session_env
+  ensure_worktree_config
+}
+
+# Refresh and list the opencode worktree cache for every cloned repo.
+# Worktrees created or moved outside opencode are invisible until refreshed;
+# worktree discovery is per opencode project, and a project must be a git
+# repository (an org root is not, so org-rooted sessions see no worktrees).
+cmd_worktrees() {
+  resolve_org_root "$1"
+  command -v opencode >/dev/null || die "opencode CLI not found in PATH"
+  command -v jq >/dev/null || die "jq not found in PATH"
+  local projects repo path pid
+  projects=$(opencode api get /api/project 2>/dev/null) \
+    || die "cannot query opencode projects (is the service running?)"
+  while IFS= read -r repo; do
+    [[ -n $repo ]] || continue
+    path=$ORG_ROOT/$repo
+    pid=$(jq -r --arg p "$path" '.[] | select(.canonical==$p) | .id' \
+            <<<"$projects" | head -1)
+    if [[ -z $pid || $pid == null ]]; then
+      echo "$repo: no opencode project at $path (start a session there once)"
+      continue
+    fi
+    if ! opencode api post /api/worktree/refresh \
+           --data "{\"projectID\":\"$pid\"}" >/dev/null 2>&1; then
+      echo "$repo: refresh failed" >&2
+      continue
+    fi
+    echo "$repo:"
+    opencode api get "/api/worktree?projectID=$pid" 2>/dev/null \
+      | jq -r '.[] | "  \(.directory)\(if .strategy then " (" + .strategy + ")" else "" end)"'
+  done < <(list_repos)
+}
+
+# Parse one <org> plus an optional --github flag.
+parse_org_args() {
+  FORCE_GITHUB=0
+  ARG_ORG=""
+  local a
+  for a in "$@"; do
+    case $a in
+      --github) FORCE_GITHUB=1 ;;
+      -*) die "unknown option: $a" ;;
+      *) [[ -z $ARG_ORG ]] || die "unexpected extra argument: $a"; ARG_ORG=$a ;;
+    esac
+  done
+  [[ -n $ARG_ORG ]] || die "missing <org>"
+}
+
+case ${1:-} in
+  gen)    shift; parse_org_args "$@"; cmd_gen "$ARG_ORG" ;;
+  init)   shift; parse_org_args "$@"; cmd_init "$ARG_ORG" ;;
+  tabs)   shift; parse_org_args "$@"; cmd_tabs "$ARG_ORG" ;;
+  status) shift; parse_org_args "$@"; cmd_status "$ARG_ORG" ;;
+  repos)  shift; parse_org_args "$@"; cmd_repos "$ARG_ORG" ;;
+  scaffold) shift; parse_org_args "$@"; cmd_scaffold "$ARG_ORG" ;;
+  worktrees) shift; parse_org_args "$@"; cmd_worktrees "$ARG_ORG" ;;
+  *) sed -n '2,20p' "$0"; exit 1 ;;
+esac
