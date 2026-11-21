@@ -48,11 +48,17 @@ sed -e "s|__NAMESPACE__|$GW_NS|g" \
     "$ROOT/deploy/phase2/timeout-policy.yaml" | oc apply -f -
 
 # Expose the loopback ports through the gateway (idempotent).
+#
+# Keep authorization-mode=strip (the default). OpenCode's service authenticates
+# browsers with a session COOKIE (opencode_session_<port>) set by
+# /auth/connect/<code>, and the gateway does not touch cookies, so pairing works
+# through the public --svc hostname. bearer-passthrough does not help: the
+# service rejects Bearer credentials on /api (401) and still wants the cookie.
 for spec in "4096 web" "15000 svc"; do
   port="${spec%% *}"
   svc="${spec##* }"
   "$OS" service delete "$NAME" "$svc" >/dev/null 2>&1 || true
-  "$OS" service expose "$NAME" "$port" "$svc"
+  "$OS" service expose "$NAME" "$port" "$svc" --authorization-mode strip
 done
 
 "$OS" service list 2>&1 | grep -E "SANDBOX|$NAME" || true

@@ -118,8 +118,32 @@ its own route in the gateway namespace. `apply.sh` removes the legacy shared
 
 Note that exposing a service sets `AUTHORIZATION strip`: the gateway drops the
 `Authorization` header, so password/Basic login only works through a local
-forward, not through the public hostnames. Use the pairing link
-(`/usr/local/bin/k8s-pair`) for public browser access.
+forward, not through the public hostnames.
+
+## Signing in over the public hostnames
+
+OpenCode's service authenticates browsers with a **session cookie**, not an
+`Authorization` header. `GET /auth/connect/<code>` with a browser-style
+`Accept` header answers `302 -> /` and sets
+`opencode_session_<port>=<token>; Path=/; HttpOnly; SameSite=Lax`
+(30 day max-age). Cookies are not stripped by the gateway, so this survives
+exposure.
+
+Therefore, over the gateway:
+
+- **Open the pairing link directly in the browser.** It sets the cookie and
+  drops you on the app at `https://...--svc.<base_domain>/`, which serves the
+  same client bundle as the `--web` host. Subsequent `/api/*` calls are
+  authenticated by the cookie.
+- **Do not paste the link into the `--web` page's pairing dialog.** That dialog
+  works locally because `127.0.0.1:4096` and `127.0.0.1:15000` share the cookie
+  host (ports are not part of cookie scope), so a session issued by the service
+  is also presented to the client. Over the gateway `--web` and `--svc` are
+  different hostnames, and a `SameSite=Lax` cookie is not sent on cross-site
+  subresource requests, so the dialog fails with "Could not connect".
+- `--authorization-mode bearer-passthrough` is **not** a fix: the service
+  rejects `Authorization: Bearer <pairing token>` on `/api/info` (401) and
+  still expects the cookie. Keep `strip`.
 
 ## Lifecycle / teardown
 
