@@ -145,6 +145,39 @@ Therefore, over the gateway:
   rejects `Authorization: Bearer <pairing token>` on `/api/info` (401) and
   still expects the cookie. Keep `strip`.
 
+## State-changing requests: the Origin check
+
+Reads work but `POST /api/session/<id>/prompt` (and `/agent`, `/view`,
+`/rpc/...`) answer `401 Authentication required` even with a valid session
+cookie. The service accepts a request only when its `Origin` header equals the
+service's own advertised URL — `http://127.0.0.1:<port>` from `/api/info`'s
+`urls`. Same-origin GETs usually omit `Origin`, which is why reads succeed;
+POSTs always send it, so every write fails. The `--cors` flag does not extend
+this check (it only sets response headers).
+
+`httproute.yaml` therefore rewrites `Origin` to `__SERVICE_ORIGIN__`
+(`http://127.0.0.1:15000` by default) with a `RequestHeaderModifier` filter.
+Verify:
+
+```sh
+curl -sk -b jar -X POST -H 'Origin: https://default--<sandbox>--svc.<base>' \
+  -H 'content-type: application/json' -d '{}' \
+  https://default--<sandbox>--svc.<base>/api/session/<sid>/agent
+# 400 (payload error -> authenticated), not 401
+```
+
+The cookie remains the authentication, and with a single routed public origin
+CORS is not weakened by the rewrite. Override with `SERVICE_ORIGIN=` if the
+service is ever bound to a different loopback URL.
+
+## Why only the service (15000) is routed
+
+`apply.sh` exposes and routes only `svc`. The web client on 4096 pairs by
+presenting the service's cookie from a *different* hostname, which
+`SameSite=Lax` withholds, so its dialog cannot work through the gateway. Use a
+local forward (`http://127.0.0.1:4096/`) for the web client, or set
+`EXPOSE_WEB=1` to publish it anyway (it will load but not pair).
+
 ## Lifecycle / teardown
 
 - Deleting the sandbox clears its exposed services; re-run `apply.sh` after a

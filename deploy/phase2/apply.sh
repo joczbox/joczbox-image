@@ -14,6 +14,8 @@ OS="${OPENSHELL_CLI:-$HOME/.local/bin/openshell}"
 
 WEB_EXPOSED="${WORKSPACE}--${NAME}--web.${BASE_DOMAIN}"
 SVC_EXPOSED="${WORKSPACE}--${NAME}--svc.${BASE_DOMAIN}"
+# Origin that OpenCode's service accepts (its own advertised loopback URL).
+SERVICE_ORIGIN="${SERVICE_ORIGIN:-http://127.0.0.1:15000}"
 
 NS="$(oc get pods -A -l openshell.ai/boundary-role=workload \
   -o jsonpath='{range .items[?(@.metadata.name=="'"$NAME"'")]}{.metadata.namespace}{"\n"}{end}' \
@@ -35,11 +37,11 @@ oc delete httproute -n "$GW_NS" joczbox-services --ignore-not-found >/dev/null 2
 oc delete httproute -n "$NS" joczbox-services --ignore-not-found >/dev/null 2>&1 || true
 oc delete backendtrafficpolicy -n "$NS" sandbox-1-streaming --ignore-not-found >/dev/null 2>&1 || true
 
-# Route the exposed hostnames to the OpenShell gateway.
+# Route the exposed service hostname to the OpenShell gateway.
 sed -e "s|__NAMESPACE__|$GW_NS|g" \
     -e "s|__NAME__|$NAME|g" \
-    -e "s|__WEB_EXPOSED_HOST__|$WEB_EXPOSED|g" \
     -e "s|__SVC_EXPOSED_HOST__|$SVC_EXPOSED|g" \
+    -e "s|__SERVICE_ORIGIN__|$SERVICE_ORIGIN|g" \
     "$ROOT/deploy/phase2/httproute.yaml" | oc apply -f -
 
 # Keep streaming connections alive through Envoy.
@@ -54,18 +56,27 @@ sed -e "s|__NAMESPACE__|$GW_NS|g" \
 # /auth/connect/<code>, and the gateway does not touch cookies, so pairing works
 # through the public --svc hostname. bearer-passthrough does not help: the
 # service rejects Bearer credentials on /api (401) and still wants the cookie.
-for spec in "4096 web" "15000 svc"; do
+#
+# Only the service (15000) is exposed: the web client (4096) cannot pair over a
+# different hostname. Set EXPOSE_WEB=1 to also publish it (local forwards are
+# the supported path for 4096).
+for spec in "15000 svc"; do
   port="${spec%% *}"
   svc="${spec##* }"
   "$OS" service delete "$NAME" "$svc" >/dev/null 2>&1 || true
   "$OS" service expose "$NAME" "$port" "$svc" --authorization-mode strip
 done
 
+if [ "${EXPOSE_WEB:-0}" = "1" ]; then
+  "$OS" service delete "$NAME" web >/dev/null 2>&1 || true
+  "$OS" service expose "$NAME" 4096 web --authorization-mode strip
+fi
+
 "$OS" service list 2>&1 | grep -E "SANDBOX|$NAME" || true
 
 echo
-echo "web client:  https://$WEB_EXPOSED/"
-echo "service:     https://$SVC_EXPOSED/"
+echo "app (open the pairing link first): https://$SVC_EXPOSED/"
+echo "web client (local forward only):   http://127.0.0.1:4096/"
 echo
 echo "Recreate the sandbox with the public pairing URL and web origin:"
 echo "  OPENCODE_PAIR_URL=https://$SVC_EXPOSED \\"
