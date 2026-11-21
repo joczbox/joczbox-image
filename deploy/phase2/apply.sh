@@ -23,14 +23,23 @@ if [ -z "$NS" ]; then
   exit 1
 fi
 
+# The HTTPRoute backendRef must resolve in the gateway namespace, where the
+# openshell-gateway Service lives (the sandbox namespace only has the workload).
+GW_NS="${NS%-default}"
+[ "$GW_NS" = "$NS" ] && GW_NS="$NS"
+echo "== gateway namespace: $GW_NS =="
+# Remove routes mistakenly created in the sandbox namespace by older versions.
+oc delete httproute -n "$NS" joczbox-services --ignore-not-found >/dev/null 2>&1 || true
+oc delete backendtrafficpolicy -n "$NS" sandbox-1-streaming --ignore-not-found >/dev/null 2>&1 || true
+
 # Route the exposed hostnames to the OpenShell gateway.
-sed -e "s|__NAMESPACE__|$NS|g" \
+sed -e "s|__NAMESPACE__|$GW_NS|g" \
     -e "s|__WEB_EXPOSED_HOST__|$WEB_EXPOSED|g" \
     -e "s|__SVC_EXPOSED_HOST__|$SVC_EXPOSED|g" \
     "$ROOT/deploy/phase2/httproute.yaml" | oc apply -f -
 
 # Keep streaming connections alive through Envoy.
-sed -e "s|__NAMESPACE__|$NS|g" \
+sed -e "s|__NAMESPACE__|$GW_NS|g" \
     "$ROOT/deploy/phase2/timeout-policy.yaml" | oc apply -f -
 
 # Expose the loopback ports through the gateway (idempotent).
