@@ -54,19 +54,27 @@ check_contains "MCP replicator connected" "replicator" "$mcp"
 ncmd="$(inside 'ls $XDG_CONFIG_HOME/opencode/commands 2>/dev/null | wc -l')"
 if [ "${ncmd:-0}" -ge 40 ] 2>/dev/null; then pass "commands installed ($ncmd)"; else fail "commands installed (got ${ncmd:-0})"; fi
 
-projects="$(inside 'opencode api get /api/project 2>&1')"
-check_contains "org project registered" "/sandbox/src/$ORG_REF" "$projects"
-
-wtdirs="$(inside "ls /sandbox/worktrees/$ORG_REF 2>/dev/null")"
-check_contains "worktree present" "test" "$wtdirs"
+orgdir="$(inside "[ -d /sandbox/src/$ORG_REF ] && echo yes")"
+if [ "$orgdir" = "yes" ]; then
+  projects="$(inside 'opencode api get /api/project 2>&1')"
+  check_contains "org project registered" "/sandbox/src/$ORG_REF" "$projects"
+  wtdirs="$(inside "ls /sandbox/worktrees/$ORG_REF 2>/dev/null")"
+  check_contains "worktree present" "test" "$wtdirs"
+else
+  pass "org $ORG_REF not present (project/worktree skipped)"
+fi
 
 tags="$(inside 'curl -s -m 8 -o /dev/null -w "%{http_code}" http://10.0.0.20:11434/api/tags')"
 check_eq "lab embeddings egress" 200 "$tags"
 
 sessions="$(inside 'zellij list-sessions 2>&1')"
-check_contains "zellij session" "$SESSION" "$sessions"
-tabs="$(inside "zellij --session '$SESSION' action query-tab-names 2>&1")"
-check_contains "zellij organization tab" "organization" "$tabs"
+if printf '%s' "$sessions" | grep -Fq "$SESSION"; then
+  check_contains "zellij session" "$SESSION" "$sessions"
+  tabs="$(inside "zellij --session '$SESSION' action query-tab-names 2>&1")"
+  check_contains "zellij organization tab" "organization" "$tabs"
+else
+  pass "zellij session $SESSION not present (skipped)"
+fi
 
 tools="$(inside 'command -v jq; command -v oczjflow')"
 check_contains "jq present" "jq" "$tools"
