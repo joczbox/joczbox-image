@@ -12,6 +12,7 @@ point-in-time record. Updated 2026-11-23.
 | [`phase3-breakdown.md`](phase3-breakdown.md) | Phase 3 workstreams, risks, and what of Phase 2 remains (refreshed 2026-11-23) |
 | [`openshell-egress-policy.md`](openshell-egress-policy.md) | Egress model, binary identity, per-URL allowlists, live policy updates |
 | [`migration-joczbox.md`](migration-joczbox.md) | Migration record plus a "Current state (2026-11-23)" delta table |
+| [`operator-migration.md`](operator-migration.md) | Proposal: step-by-step move from these scripts to a Kubernetes operator (S0–S9, nothing implemented) |
 | [`../deploy/phase1/README.md`](../deploy/phase1/README.md) | Namespace, BuildConfig, sandbox creation, forwards, secrets |
 | [`../deploy/phase2/README.md`](../deploy/phase2/README.md) | Service exposure, per-sandbox HTTPRoute, pairing cookie, `Origin` rewrite |
 | [`../deploy/sandbox/README.md`](../deploy/sandbox/README.md) | In-sandbox org workflow, egress allowlisting, host-only gaps |
