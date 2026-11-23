@@ -4,6 +4,12 @@ Phase 3 turns the single Phase 1/2 workspace into a durable, multi-org
 platform. This is a workstream breakdown, not a full Speckit plan; each
 workstream should get its own spec before implementation.
 
+Refreshed 2026-11-23 against the current state: image
+`joczbox-image@sha256:a8af12f5…`, sandbox `sandbox-3` Ready and smoke-clean,
+only the service (15000) published, cookie pairing plus a route `Origin`
+rewrite for writes. The Phase 2 items marked done below no longer need a
+planning slot; the residue is called out inline.
+
 ## Sequencing
 
 ```text
@@ -34,7 +40,7 @@ workstream should get its own spec before implementation.
 |---|---|
 | Persist the `*.gw.example.com` base domain | Today `enable-service-domain.sh` patches a Helm-managed ConfigMap; upstream fix in Hypershell (wildcard SAN from `GATEWAY_API_BASE_DOMAIN`) or a Helm values change |
 | Auth in front of the web client | Optional oauth-proxy / IP allowlist in front of the HTTPRoute; pairing remains the workspace auth |
-| Service proxy authorization | Basic auth is stripped; document bearer-passthrough or add an authenticating proxy if API clients need it |
+| Public auth model | **Resolved for the browser**: cookie pairing through `strip` plus the route `Origin` rewrite. Remaining: Basic/API clients need an authenticating relay (`bearer-passthrough` is rejected by the service), and the web client needs single-origin routing |
 | Certificate lifecycle | Envoy/Gateway cert rotation; verify the OpenShell backend CA renewal |
 | Rate limits / quotas at the edge | Envoy `BackendTrafficPolicy` / `ClientTrafficPolicy` |
 
@@ -48,7 +54,7 @@ patch, and the exposure surface is authenticated/limited as agreed.
 | Vault credential driver | T108 | The gateway already mounts a Vault driver (`openshell-gw/<gateway>` KV v2) |
 | Pin `GH_TOKEN`, OpenCode password, zellij token | T103 (done for OpenCode) | Zellij has no token-import path; evaluate a startup hook or accept rotation |
 | Secret rotation | — | Vault leases / Kubernetes Secret rotation; no baked credentials |
-| Remove the local runtime Secret | — | Once Vault is authoritative, delete `uf-phase1-runtime` |
+| Remove the local runtime Secret | — | Once Vault is authoritative, delete `joczbox-runtime` (not created yet) |
 
 **Exit criteria:** no credential lives in a sandbox manifest or Helm value;
 rotation is a Vault operation.
@@ -123,7 +129,7 @@ post-start copy, and the trust model is documented.
 
 | Item | Notes |
 |---|---|
-| Basic/API clients | The exposure proxy strips `Authorization`; `bearer-passthrough` rejects Basic. Add an authenticating relay or a supported bearer flow |
+| Basic/API clients | The exposure proxy strips `Authorization`; `bearer-passthrough` rejects Basic *and* rejects pairing tokens, so it is not a substitute. Browser access works via the session cookie; add an authenticating relay only if non-browser API clients must use the public URL |
 | Pairing remains the browser auth | Keep pairing as the primary path; document the direct service UI (Basic over the local forward) |
 | `okd` refresh without `oc` | `gw-discover.sh` currently needs `oc`; add a Keycloak client-credentials/refresh-token path and metadata recovery |
 | Unattended refresh | systemd timer or gateway-side refresh; detect/repair `metadata.json` corruption |
@@ -135,12 +141,12 @@ and an unattended environment keeps the gateway token fresh without `oc`.
 
 | Item | Notes |
 |---|---|
-| Image size/startup | 6.5 GB image, ~6–7 min builds, slow first pull; slim layers/prepull/cache |
-| Live image drift | Live sandbox is `2a882442`; current stream `b8d67431`; the seed hook `310dfb6` is unbuilt |
-| Rollout | Document recreate/rollout, data-loss warning (PVC `reclaim=Delete`, `/tmp` ephemeral) |
+| Image size/startup | ~4 GB image, ~7 min builds, slow first pull; slim layers/prepull/cache |
+| Live image drift | Live sandbox `sandbox-3` runs `a8af12f5` (current stream). Rebuilds are manual; no tag-per-release yet |
+| Rollout | Document recreate/rollout, data-loss warning (PVC `reclaim=Delete`, `/tmp` ephemeral). Recreating a sandbox changes the generated OpenCode password unless `joczbox-runtime` exists |
 | Kit/tool pinning | Kit tracked; UF tools/openspec inherit `dev`/2.0.0 from the pinned base (T109) |
-| Language toolchains | Go present; `gcc`/`make` added (build15 `79f37ac49c0e`) for C repos |
-| Plugin dependencies | Plugin `node_modules` baked (build15 `79f37ac49c0e`); MCPs connect after startup |
+| Language toolchains | Go present; `gcc`/`make`/`jq`/`ripgrep` added for C repos and OpenCode search |
+| Plugin dependencies | Plugin `node_modules` baked into the image; MCPs connect after startup |
 
 **Exit criteria:** new sandboxes converge on the current image within an agreed
 startup budget, and drift is visible.
@@ -170,7 +176,9 @@ dashboards cover the gateway/workspace health.
    reproducible but not semantically versioned.
 6. **Project selection is manual** (R1) — a new sandbox defaults to `/sandbox`;
    the org/repo must be opened.
-7. **Proxy auth limits** (R3) — Basic/API clients cannot authenticate through
-   the exposed service; pairing only.
-8. **Live image drift** (R15) — the running sandbox predates the current image
-   and the seed hook; a recreate loses `/tmp` sessions and the worktree test.
+7. **Proxy auth limits** (R3) — browser access works (cookie pairing + route
+   `Origin` rewrite); Basic/API clients and the 4096 web client still need a
+   relay or single-origin routing.
+8. **Recreate cost** (R15) — the workspace PVC is `reclaim=Delete` and `/tmp`
+   is ephemeral, so a recreate loses seeded repos, OpenCode history, and live
+   Zellij sessions; re-seed from git bundles afterwards.

@@ -1,5 +1,14 @@
 # OpenShell sandbox seccomp analysis (2026-11-21)
 
+> **Conclusion still current (2026-11-23).** The runtime remains default-allow
+> with targeted blocks; no seccomp patch or shim is needed. The image ships the
+> **gnu** zellij 0.46.0 build and the shim/gcc are gone. Only the image name in
+> the probe transcripts changed: `localhost/uf-workspace:test` is now
+> `localhost/joczbox-image:test`, and `scripts/k8s-sandbox-policy.yaml` is the
+> same policy (now with extra network rules). Keep this document for the
+> evidence and the contingency (patching `crates/openshell-sandbox`).
+
+
 ## Executive summary
 
 - The OpenShell sandbox seccomp filter is **default-allow with targeted blocks**

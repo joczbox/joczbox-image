@@ -23,7 +23,7 @@ This directory contains the Phase 1 deployment assets (see
 ## Runbook
 
 ```sh
-cd <worktrees>/containerfile-phase1
+cd <workspace>
 oc login ...                       # already authenticated in this workspace
 ~/.local/bin/openshell gateway select okd
 
@@ -66,19 +66,22 @@ MCP (`replicator serve`, local stdio), the `lab` LLM provider, and the four UF
 plugins. `opencode mcp list` reports both servers connected; `replicator setup`
 initializes the per-user database at startup.
 
-## Validated results (2026-11-21)
+## Validated results (2026-11-23)
 
-- Image: `joczbox-image@sha256:2a8824421577272206602aa07f51ebca380c6ab86bffca49bb68f60960439aa9`.
-- Sandbox `sandbox-1`: `Phase: Ready`, supervisor connected.
+- Image: `joczbox-image@sha256:a8af12f524ef5c1984f4b223ca4e9635bb95907726c380745077cb35d5eb0dda`
+  (ripgrep added; earlier joczbox digests `5ed022d2…` and `2a882442…` are retired).
+- Sandbox `sandbox-3`: `Phase: Ready`, supervisor connected, smoke `PASS`.
 - `http://127.0.0.1:8082/` → 200 (zellij web, session created).
 - `http://127.0.0.1:4096/` → 200; `/api/info` 401 anon, 200 Basic (server password).
 - `http://127.0.0.1:15000/` → 200; `/api/info` 401 anon, 200 with the service password.
 - Pairing link targets `127.0.0.1:15000`; one-time, 5 minutes.
-- OpenCode server password is supplied from Secret `joczbox-runtime` via
-  `--env-from` (verified: `/api/info` 200 with the Secret value).
+- OpenCode server password: generated per start unless Secret `joczbox-runtime`
+  exists; `create-sandbox.sh` passes it with `--env-from` when present (the
+  Secret is not created in `joczbox` yet, so the password rotates on recreate).
 - `/etc/uf-tool-versions.txt` records the pinned base digest and tool versions.
 - Tools resolve in `/usr/local/bin`: `uf`, `dewey`, `replicator`, `gaze`,
-  `opencode` v2.3.2, `zellij` 0.46.0, `openspec` 2.0.0.
+  `opencode` v2.3.2, `zellij` 0.46.0, `openspec` 2.0.0, `oczjflow`.
+  `/usr/bin` adds `jq`, `rg` (ripgrep 14.1.1), `gcc`, `make`.
 - Workspace: XFS at `/sandbox`, `2.0G`.
 - Dewey: `DEWEY_MODE=embeddings`, model `hf.co/bartowski/granite-embedding-30m-english-GGUF:Q8_0`;
   egress to `10.0.0.20:11434` returns 200.
@@ -121,6 +124,7 @@ token cannot be pinned (no import path) and is generated per start.
   Hypershell size knob is deferred.
 - Dewey runs in-container with the lab embedding model; egress is limited to
   `10.0.0.20:11434`/`:8080` for the three named binaries.
-- `GH_TOKEN` and the OpenCode/zellij tokens are not baked into the image; the
-  Secret is not yet created or consumed (deferred).
+- `GH_TOKEN` and the OpenCode/zellij tokens are not baked into the image.
+  `create-sandbox.sh` already consumes `joczbox-runtime`/`joczbox-gh` via
+  `--env-from` when they exist; neither Secret exists in `joczbox` yet.
 

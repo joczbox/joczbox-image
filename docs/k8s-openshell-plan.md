@@ -1,17 +1,20 @@
-# Kubernetes / OpenShell plan (updated 2026-11-21)
+# Kubernetes / OpenShell plan (updated 2026-11-23)
 
-Status: **Phases 0, 1, and 2 are complete.** Phase 1 runs in-cluster on the
-`okd` gateway (OpenShell 0.1.6-rhaiv.4): internal image, OpenShell sandbox with
-the PTY and egress policies, in-container Dewey with the lab embedding model,
-and zellij/OpenCode exposed on 8082/4096/15000 via port-forward. Phase 2
-publishes the web client and service at
-`https://default--uf-phase1--{web,svc}.gw.example.com/` through
-`openshell service expose` + an Envoy HTTPRoute. Phase 3 (operations/breadth)
-is next; see `docs/phase3-breakdown.md`. A 2026-11-21 review against the
-specification, plan, and tasks is in `docs/project-review-2026-11-21.md`, with
-the remaining Phase 1 items and the Phase 2 follow-ups (project provisioning,
-service-proxy auth, auth refresh without `oc`, base-domain persistence, image
-rollout, observability, and automation).
+Status: **Phases 0, 1, and 2 are complete**, migrated to the `joczbox` org and
+namespace. Phase 1 runs in-cluster on the `okd` gateway (OpenShell
+0.1.6-rhaiv.4): internal image, OpenShell sandbox with the PTY and egress
+policies, in-container Dewey with the lab embedding model, and
+zellij/OpenCode exposed on 8082/4096/15000 via port-forward. Phase 2 publishes
+the OpenCode **service** at
+`https://default--<sandbox>--svc.gw.example.com/` through
+`openshell service expose` + an Envoy HTTPRoute; the web client (4096) is
+local-forward only. Browser access is a one-time pairing link that installs a
+session cookie, and the route rewrites `Origin` so authenticated writes succeed
+(both mechanics are documented in `deploy/phase2/README.md`).
+
+Phase 3 (operations/breadth) is next; see `docs/phase3-breakdown.md`. The
+2026-11-21 review (`docs/project-review-2026-11-21.md`) is retained as a
+point-in-time record; several of its findings have since been fixed.
 
 ## 0. Decisions (2026-11-21)
 
@@ -26,7 +29,10 @@ rollout, observability, and automation).
 3. **Phase 1 uses port-forward; Phase 2 uses a Service and Route.** ✅ Phase 1
    uses `openshell forward start -d` per port. Phase 2 uses
    `openshell service expose` + an Envoy `HTTPRoute` (a Kubernetes Service
-   cannot reach the sandbox's isolated workload netns), with pairing auth.
+   cannot reach the sandbox's isolated workload netns). Only the service port
+   is routed; the web client cannot pair across hostnames. The route lives in
+   the gateway namespace, is named per sandbox, and rewrites `Origin` because
+   the service only accepts its own loopback origin.
 4. **OpenShell auth refresh** ✅ implemented as `deploy/phase2/gateway.sh`
    (runs `gw-discover.sh` when `whoami` fails). A ~3-minute systemd timer is
    documented for unattended use.
@@ -130,10 +136,12 @@ rollout, observability, and automation).
 ### OpenCode access
 
 - Phase 1: `oc port-forward` / `openshell forward` for 8082, 4096, 15000.
-- Phase 2: Service + Route for the web client; the pairing link must target the
-  service at an externally reachable URL (`opencode service set hostname` /
-  `pair --url`). Do not expose the service UI unauthenticated; use the web
-  client + pairing or an oauth-proxy.
+- Phase 2: Route for the **service**; the pairing link targets the externally
+  reachable service URL (`OPENCODE_PAIR_URL`, rewritten by `k8s-pair`). Opening
+  the link sets the `opencode_session_<port>` cookie. The service rejects
+  anonymous `/api/*` (401), and non-GET calls additionally require the route's
+  `Origin` rewrite. The web client stays on a local forward until single-origin
+  routing or an authenticating relay exists.
 - Pairing links are one-time/5 minutes: provide an on-demand `k8s-pair` action;
   no long-lived pairing token.
 - WebSocket/SSE timeouts on the Routes.
@@ -149,9 +157,10 @@ rollout, observability, and automation).
 - Egress allowlist (✅ implemented): `10.0.0.20:11434` (embeddings) and
   `10.0.0.20:8080` (LLM); binaries `dewey`, `opencode`, `curl`. A second,
   minimal GitHub rule (`github.com`, `api.github.com`, `codeload.github.com`;
-  binaries `git`, `git-remote-http`, `gh`, `curl`) supports the FullSend test
-  repositories (`RoddieKieley/fs-scratch-0`, `-1`). See
-  `docs/openshell-egress-policy.md`.
+  binaries `git`, `git-remote-http`, `gh`, `curl`) supports cloning org repos
+  once a token Secret exists. Additional per-URL policies (for example
+  `freshnews`) are added the same way; see `docs/openshell-egress-policy.md`
+  and `deploy/sandbox/README.md`.
 - Images built via the internal registry BuildConfig; arbitrary-UID compatible;
   amd64 only.
 
@@ -164,9 +173,10 @@ rollout, observability, and automation).
    Dewey with the lab embedding model, tool relocation, `openshell forward`
    8082/4096/15000; cluster probe; pairing at `127.0.0.1:15000`.
 3. **Phase 2 (done, with follow-ups) — remote access:** `openshell service
-   expose` for 4096/15000 plus an Envoy HTTPRoute under `*.gw.example.com`;
-   pairing auth; external pairing URL; CORS; streaming timeout policy; gateway
-   token refresh wrapper. The gateway `server_sans` wildcard patch is applied by
+   expose` for 15000 plus an Envoy HTTPRoute under `*.gw.example.com` in the
+   gateway namespace (per-sandbox name, `Origin` rewrite); cookie pairing via
+   the external pairing URL; CORS; streaming timeout policy; gateway token
+   refresh wrapper. The gateway `server_sans` wildcard patch is applied by
    `deploy/phase2/enable-service-domain.sh`. Follow-ups: project provisioning
    (T120), proxy auth for API clients (T122), Zellij session lifecycle (T123),
    base-domain persistence (T124), refresh without `oc` (T125), seed/pre-population
@@ -176,7 +186,7 @@ rollout, observability, and automation).
    Vault/Valkey, pinned CI images, multi-org lifecycle; break this down further
    before starting.
 
-## 5. Outstanding items (reconciled 2026-11-21)
+## 5. Outstanding items (reconciled 2026-11-23)
 
 Closed since the previous revision:
 
@@ -184,6 +194,14 @@ Closed since the previous revision:
 - ~~Egress profile for `10.0.0.20:11434`/`8080`~~ — implemented and verified
   (T029, `docs/openshell-egress-policy.md`).
 - ~~Tool relocation and shim removal~~ — implemented.
+- ~~HTTPRoute in the sandbox namespace~~ — moved to the gateway namespace; the
+  sandbox-namespace copy produced `ResolvedRefs=False` and HTTP 500.
+- ~~Shared route name~~ — routes are now `<sandbox>-services`, so sandboxes
+  coexist.
+- ~~Public pairing assumed broken~~ — pairing works through `strip` because the
+  session is a cookie; writes needed the route `Origin` rewrite (not
+  `bearer-passthrough`).
+- ~~ripgrep missing~~ — added to the image; smoke asserts `rg` resolves and runs.
 
 Still open (IDs are the Phase 1 deferred tasks unless noted):
 
@@ -191,7 +209,8 @@ Still open (IDs are the Phase 1 deferred tasks unless noted):
    validation (T110). The workspace PVC is per sandbox, 2 GiB RWO
    (`lvms-vg-md127-1`, `reclaim=Delete`); `/tmp` (Zellij sessions) is ephemeral.
 2. Phase 2 follow-ups: project provisioning (T120), seed/pre-population (T121),
-   proxy auth for API clients (T122), Zellij session lifecycle (T123),
+   authenticating relay / single-origin routing for the web client (T122; the
+   service API itself is reachable and authenticated), Zellij session lifecycle (T123),
    base-domain persistence (T124), auth refresh without `oc` (T125),
    repo-supply decision (T126), persistence/backup (T127), image rollout (T128),
    observability (T129), OpenCode h2 transport (T130), multi-project (T131),

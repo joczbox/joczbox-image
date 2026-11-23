@@ -7,6 +7,27 @@ Live image: `uf-workspace@sha256:2a882442…` (patched in place)
 Current image stream: `uf-workspace@sha256:b8d67431…`
 Latest commit: `310dfb6` (seed-volume hook; not yet in an image)
 
+> **Historical record.** This review describes the `unbound-force` workspace as
+> it stood on 2026-11-21, before the `joczbox` migration. Do not read the
+> sandbox/image/commit identifiers below as current.
+>
+> Status update (2026-11-23):
+>
+> - Migrated to `joczbox`: namespace `joczbox`, image `joczbox-image`
+>   (`a8af12f5…`), live sandbox `sandbox-3`; `uf-phase1` predates all of this.
+> - Fixed since the review: HTTPRoute placement (gateway namespace), per-sandbox
+>   route names, public browser auth (cookie pairing works through `strip`;
+>   writes needed a route `Origin` rewrite — `bearer-passthrough` is not the
+>   fix), ripgrep, smoke coverage for `rg`, live egress updates (`policy set`).
+> - Still open, as described here: T101/T110 persistence, Vault/secrets
+>   (T103/T108), single-origin routing or a relay for the 4096 web client,
+>   gateway token refresh without `oc`, project provisioning/bootstrap, image
+>   rollout/versioning, observability/CI, multi-org lifecycle.
+> - `joczbox-runtime` and `joczbox-gh` do not exist, so the OpenCode password
+>   rotates per sandbox start and GitHub access inside the sandbox is
+>   unauthenticated (the wiring in `create-sandbox.sh` is in place).
+
+
 ## 1. Phase status
 
 | Phase | Status | Evidence |

@@ -73,3 +73,35 @@ the same bug; the working route is the one in the gateway namespace.
 - Start `sandbox-1` forwards or use the routes; the host's 8082/4096/15000
   forwards currently point at `uf-phase1`.
 - The old `uf-workspaces`/`uf-phase1` remains until it is retired.
+
+## Current state (2026-11-23)
+
+The sections above describe the migration as performed on 2026-11-21. Since
+then the sandbox lineup and the Phase 2 exposure changed materially:
+
+| Item | 2026-11-21 | Now |
+|---|---|---|
+| Live sandbox | `sandbox-1` | `sandbox-3` (`sandbox-1`/`sandbox-2` deleted with their PVCs) |
+| Image | `5ed022d2…` | `a8af12f5…` (adds ripgrep; `5ed022d2…` retired) |
+| Routes | shared `joczbox-services` | `<sandbox>-services`, per sandbox, gateway namespace |
+| Published ports | `web` (4096) + `svc` (15000) | `svc` only; 4096 is local-forward only |
+| Browser auth | assumed password-or-pairing | one-time pairing link installs a session cookie |
+| Writes over the route | failed with 401 | works via a `RequestHeaderModifier` `Origin` rewrite |
+| Egress | lab inference + GitHub | also per-URL policies (e.g. `freshnews`) |
+
+Notes for anyone re-reading the earlier sections:
+
+- The route must live in the gateway namespace; this is fixed in code, but the
+  legacy `uf-phase1-services` copy in the **sandbox** namespace still carries
+  the old bug and is safe to delete.
+- `--authorization-mode bearer-passthrough` is not a substitute for `strip`:
+  the service rejects Basic with 400 and bearer pairing tokens with 401, and
+  only accepts its own loopback `Origin`.
+- The web client (4096) cannot pair through the gateway because the session
+  cookie is scoped to the `--svc` hostname (`SameSite=Lax`); use a local
+  forward.
+- `joczbox-runtime` and `joczbox-gh` still do not exist, so the OpenCode
+  password is regenerated per sandbox start and GitHub access inside the
+  sandbox is unauthenticated.
+- The legacy `uf-workspaces`/`uf-phase1` cluster objects are outside this
+  repository's lifecycle; retire them separately when no longer referenced.

@@ -1,0 +1,35 @@
+# docs index
+
+What each document is, and whether it describes the current system or a
+point-in-time record. Updated 2026-11-23.
+
+## Current (read these first)
+
+| Document | Contents |
+|---|---|
+| [`../README.md`](../README.md) | Repo purpose, layout, current image/sandbox, build and deploy commands |
+| [`k8s-openshell-plan.md`](k8s-openshell-plan.md) | Architecture decisions, phase status, outstanding items (refreshed 2026-11-23) |
+| [`phase3-breakdown.md`](phase3-breakdown.md) | Phase 3 workstreams, risks, and what of Phase 2 remains (refreshed 2026-11-23) |
+| [`openshell-egress-policy.md`](openshell-egress-policy.md) | Egress model, binary identity, per-URL allowlists, live policy updates |
+| [`migration-joczbox.md`](migration-joczbox.md) | Migration record plus a "Current state (2026-11-23)" delta table |
+| [`../deploy/phase1/README.md`](../deploy/phase1/README.md) | Namespace, BuildConfig, sandbox creation, forwards, secrets |
+| [`../deploy/phase2/README.md`](../deploy/phase2/README.md) | Service exposure, per-sandbox HTTPRoute, pairing cookie, `Origin` rewrite |
+| [`../deploy/sandbox/README.md`](../deploy/sandbox/README.md) | In-sandbox org workflow, egress allowlisting, host-only gaps |
+
+## Historical records (evidence, not current state)
+
+| Document | Why it is historical |
+|---|---|
+| [`project-review-2026-11-21.md`](project-review-2026-11-21.md) | Review against the pre-migration cluster (`uf-phase1`); header lists what has since been fixed |
+| [`openshell-seccomp-analysis.md`](openshell-seccomp-analysis.md) | Seccomp investigation; conclusion still valid, image names changed |
+| [`../specs/002-phase1-cluster-sandbox/`](../specs/002-phase1-cluster-sandbox/README.md) | Phase 1 spec/plan/tasks under the old `uf-*` naming; see its README for the mapping |
+| [`k8s-sandbox-test.md`](k8s-sandbox-test.md) | Local podman-driver test procedure; names refreshed, keeps early findings |
+
+## Conventions
+
+- Every credential path is documented, never a credential value.
+- Sandbox names in examples are placeholders (`<sandbox>`, or `sandbox-3` for
+  the live one); nothing assumes a specific PVC or forward is running.
+- When a behaviour is discovered by debugging, record the reproduction command
+  next to the fix (see the `Origin` and pairing sections in
+  `deploy/phase2/README.md`).

@@ -1,8 +1,9 @@
 # Phase 2 — Remote Access (OpenShell service exposure + Envoy route)
 
 Phase 1 exposes the workspace through `openshell forward` on the host. Phase 2
-publishes the OpenCode web client (4096) and service (15000) at stable HTTPS
-URLs under the cluster gateway domain.
+publishes the OpenCode **service** (15000) at a stable HTTPS URL under the
+cluster gateway domain. The web client (4096) is not published: see
+"Why only the service (15000) is routed".
 
 ## Why not a Kubernetes Service?
 
@@ -39,41 +40,48 @@ Helm upgrade may drop the change; re-run the script after an upgrade.
 ## Create the sandbox with public URLs
 
 ```sh
-OPENCODE_PAIR_URL=https://default--sandbox-1--svc.gw.example.com \
-OPENCODE_WEB_ORIGIN=https://default--sandbox-1--web.gw.example.com \
+SANDBOX_NAME=sandbox-3 \
+OPENCODE_PAIR_URL=https://default--sandbox-3--svc.gw.example.com \
+OPENCODE_WEB_ORIGIN=https://default--sandbox-3--web.gw.example.com \
   bash deploy/phase1/create-sandbox.sh
 ```
 
 `OPENCODE_PAIR_URL` is rewritten into the pairing links; `OPENCODE_WEB_ORIGIN`
-is passed to the service as `--cors` so the browser's cross-origin calls to the
-service are allowed.
+is passed to the service as `--cors` (response headers only — it does **not**
+extend the service's `Origin` allowlist; see "State-changing requests").
 
 ## Expose and route
 
 ```sh
-bash deploy/phase2/apply.sh
+SANDBOX_NAME=sandbox-3 bash deploy/phase2/apply.sh
 bash deploy/phase2/pair.sh
 ```
 
 `apply.sh`:
 
-1. renders and applies `HTTPRoute joczbox-services` in the gateway namespace,
-   binding the two exposed hostnames to `openshell-gateway:8080`;
-2. (re)exposes loopback 4096 as `web` and 15000 as `svc`;
-3. prints the two URLs.
+1. (re)exposes loopback 15000 as `svc` with `--authorization-mode strip`
+   (`EXPOSE_WEB=1` also publishes 4096 as `web`);
+2. renders and applies `HTTPRoute <sandbox>-services` in the **gateway**
+   namespace, binding the `--svc` hostname to `openshell-gateway:8080` with a
+   `RequestHeaderModifier` that sets `Origin` (see below);
+3. applies `BackendTrafficPolicy <sandbox>-streaming` for SSE/WebSocket
+   timeouts;
+4. prints the app URL.
 
 `pair.sh` prints a one-time link and a QR code when `qrencode` is installed:
 
 ```text
-https://default--sandbox-1--svc.gw.example.com/auth/connect/<code>
+https://default--<sandbox>--svc.<base_domain>/auth/connect/<code>
 ```
 
-Open the web URL in a browser, paste the pairing link, and connect.
+Open the pairing link **directly in the browser** (address bar), not in a
+login field: it sets the session cookie and lands you on the app.
 
 ## Auth model
 
-- **Pairing is the workspace auth.** The web page is public but inert without a
-  one-time code (5 minutes). The service rejects anonymous `/api/*` calls (401).
+- **Pairing is the workspace auth.** The app page is public but inert without a
+  session; pairing links are one-time and short-lived. The service rejects
+  anonymous `/api/*` calls (401).
 - The exposure proxy **strips the `Authorization` header** by default
   (`--authorization-mode bearer-passthrough` is bearer-only and rejects Basic
   with 400), so HTTP Basic against the service is not available through the
@@ -112,13 +120,14 @@ SANDBOX_NAME=sandbox-1 bash deploy/phase2/apply.sh
 SANDBOX_NAME=sandbox-2 bash deploy/phase2/apply.sh
 ```
 
-Each has its own hostnames (`default--<sandbox>--web|svc.<base_domain>`) and
+Each has its own `--svc` hostname (`default--<sandbox>--svc.<base_domain>`) and
 its own route in the gateway namespace. `apply.sh` removes the legacy shared
-`joczbox-services` route written by earlier versions.
+`joczbox-services` route written by earlier versions, and the now-unused
+`<sandbox>-web` hostname is no longer routed.
 
-Note that exposing a service sets `AUTHORIZATION strip`: the gateway drops the
+Exposing a service sets `AUTHORIZATION strip`: the gateway drops the
 `Authorization` header, so password/Basic login only works through a local
-forward, not through the public hostnames.
+forward, not through the public hostname.
 
 ## Signing in over the public hostnames
 
@@ -185,8 +194,8 @@ local forward (`http://127.0.0.1:4096/`) for the web client, or set
 - Teardown:
 
 ```sh
-openshell service delete <sandbox> web
 openshell service delete <sandbox> svc
+openshell service delete <sandbox> web      # only if EXPOSE_WEB=1 was used
 oc delete httproute -n openshell-example <sandbox>-services
 oc delete backendtrafficpolicy -n openshell-example <sandbox>-streaming
 ```

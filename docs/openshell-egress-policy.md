@@ -16,7 +16,7 @@ The cluster network is not the problem:
 | Source | `10.0.0.20:11434` | `10.0.0.20:8080` |
 |---|---|---|
 | Host (`<client-host>`) | `200` | `415` (GET `/`) |
-| Plain pod on `okd` (`uf-workspaces/nettest`, OVN `10.128.0.0/23`) | `200` | `415` |
+| Plain pod on `okd` (test namespace, OVN `10.128.0.0/23`) | `200` | `415` |
 | OpenShell sandbox before policy | `000` | `000` |
 
 Inside the sandbox, `curl -v` fails immediately:
@@ -131,8 +131,8 @@ allowlist from the Phase 1 plan; no broader egress is granted.
 Apply to a live sandbox:
 
 ```sh
-openshell policy set --policy scripts/k8s-sandbox-policy.yaml uf-phase1 --wait
-openshell policy get uf-phase1 --full -o json   # confirm the composed rule
+openshell policy set --policy scripts/k8s-sandbox-policy.yaml <sandbox> --wait
+openshell policy get <sandbox> --full -o json   # confirm the composed rule
 ```
 
 New sandboxes created with `--policy scripts/k8s-sandbox-policy.yaml` get the
@@ -173,7 +173,8 @@ changes shared lab state and is not required.
 
 ## Verification
 
-Live sandbox after `policy set` (version 3, hash `cee1c31b6236`):
+Historical verification (2026-11-21, sandbox `uf-phase1`, policy version 3,
+hash `cee1c31b6236`); the same checks pass on the current sandbox:
 
 ```text
 $ openshell sandbox exec uf-phase1 -- curl -s -o /dev/null -w '%{http_code}' \
@@ -201,7 +202,7 @@ INFO dewey: embedding model available model=hf.co/bartowski/granite-embedding-30
 INFO dewey: listening addr=127.0.0.1:3333
 ```
 
-### Fresh-sandbox verification
+### Fresh-sandbox verification (historical)
 
 Rebuilt image `uf-workspace@sha256:ad29aa72…` and recreated `uf-phase1` from
 `scripts/k8s-sandbox-policy.yaml` (no live policy update). The effective policy
@@ -224,7 +225,7 @@ The sandbox entrypoint now records `DEWEY_MODE=embeddings` on a fresh start.
 
 - Policy changes are hot-reloaded by the runtime; no sandbox restart is needed.
   `policy get --full -o json` shows the composed rules; `openshell logs
-  uf-phase1 --source sandbox` shows `Denied ... reason=...` and OCSF
+  <sandbox> --source sandbox` shows `Denied ... reason=...` and OCSF
   `NET:OPEN ... DENIED` events for troubleshooting.
 - `policy update --add-endpoint` merges incrementally and refuses to narrow an
   existing any-binary rule; use a full `policy set` when changing binaries.
@@ -246,11 +247,10 @@ The sandbox entrypoint now records `DEWEY_MODE=embeddings` on a fresh start.
 - Add `models.opencode.ai` only if the provider catalog is required (T111);
   keep it out until then.
 
-## GitHub access for the test repositories
+## GitHub access for org repositories
 
-The Phase 1 policy was lab-only. For the FullSend test repositories
-(`RoddieKieley/fs-scratch-0`, `RoddieKieley/fs-scratch-1`) the policy now adds
-a minimal GitHub rule:
+The Phase 1 policy was lab-only. Cloning `github.com/joczbox/*` (and any other
+hosted repo) needs a minimal GitHub rule:
 
 ```yaml
 network_policies:
@@ -268,14 +268,16 @@ network_policies:
       - { path: /usr/bin/curl }
 ```
 
-The token is supplied by the Kubernetes Secret `uf-phase1-gh` (passed with
+The token is supplied by the Kubernetes Secret `joczbox-gh` (passed with
 `--env-from`) and by each org's `.opencode/tmp/gh.env` (mode 600; sourced by
-`session-env.sh`). It is never baked into the image.
+`session-env.sh`). It is never baked into the image. As of 2026-11-23 the
+Secret does not exist in the `joczbox` namespace, so the sandbox is
+unauthenticated to GitHub even though the egress rule is in place.
 
-Verified in `uf-phase1`:
+Verified before the migration (`uf-phase1`, with the then-existing Secret):
 
-- `gh api user` → `RoddieKieley`
-- `gh repo clone RoddieKieley/fs-scratch-0` / `fs-scratch-1`
+- `gh api user` → the token owner
+- `gh repo clone <org>/<repo>`
 - `gh auth setup-git` + `git fetch`/`ls-remote` (the credential helper forwards
   the session token)
 
@@ -288,3 +290,51 @@ Notes and constraints:
   use `gh repo clone` or run `gh auth setup-git` once per session.
 - `objects.githubusercontent.com`/`raw.githubusercontent.com` are not allowed;
   add them only if release assets or raw files are required.
+
+## Per-URL allowlists (2026-11-23)
+
+Egress is deny-by-default **per binary**, so allowing one site is an explicit
+endpoint list rather than a URL pattern. Add a named policy per purpose:
+
+```yaml
+  freshnews:
+    name: freshnews
+    endpoints:
+      - host: www.freshnews.org
+        port: 443
+      - host: freshnews.org       # apex redirect target
+        port: 443
+    binaries:
+      - path: /usr/local/bin/opencode   # built-in fetch tool
+      - path: /usr/bin/curl             # bash tool / diagnostics
+```
+
+Apply it to a running sandbox without recreating it:
+
+```sh
+bash deploy/phase2/gateway.sh sandbox exec <sandbox> -- true   # refreshes the okd token
+openshell policy set --policy scripts/k8s-sandbox-policy.yaml <sandbox> --wait
+# ✓ Policy version 2 submitted; ✓ Policy version 2 loaded (active version: 2)
+```
+
+Verified on `sandbox-3` (policy version 2):
+
+```text
+$ openshell sandbox exec sandbox-3 -- sh -c \
+    'curl -sS -o /dev/null -m 15 -w "%{http_code}\n" https://www.freshnews.org/'
+200
+$ ... https://example.com/
+000        # still denied
+```
+
+Constraints worth remembering:
+
+- List **every** host the page needs, including redirect targets and asset
+  CDNs; a rule for `www` does not cover `cdn`, `fonts`, or an apex redirect.
+- Hostname endpoints need DNS resolvable from the sandbox; an IPv4 `A` record
+  is sufficient even when the site also publishes AAAA.
+- Adding only `/usr/bin/curl` covers the bash tool but not the agent's built-in
+  fetch, which runs inside `/usr/local/bin/opencode`.
+- `policy set` replaces the whole policy from the file, which is why the file
+  (not the live sandbox) is the source of truth; new sandboxes inherit it from
+  `create-sandbox.sh --policy`.
