@@ -110,8 +110,8 @@ browser -> relay (public host, own TLS + session) -> gateway --svc hostname -> s
 1. **User authentication is the relay's.** The browser never sees the pairing
    link. **Decided 2026-11-24: OIDC against the hypershell realm.** A dedicated
    public client (`joczbox-relay`) with authorization-code + PKCE, `openid
-   profile email`, and a group/role check for workspace access; the relay owns
-   its own session cookie. The upstream sandbox credential stays server-side
+   profile email`, and membership of `joczbox-users` for workspace access
+   (`joczbox-admins` when needed); the relay owns its own session cookie. The upstream sandbox credential stays server-side
    (item 2), so user tokens never reach the sandbox.
 2. **Upstream credential is server-side.** The relay mints a pairing code by
    executing `k8s-pair` in the sandbox through the gateway SDK (`Exec().Run`),

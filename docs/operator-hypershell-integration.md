@@ -1,6 +1,8 @@
 # Hypershell integration (proposed)
 
-Status: **exploration, nothing implemented.** 2026-11-24. Reviewed against
+Status: **adopted 2026-11-24.** Hypershell is the source for gateway discovery
+and per-gateway credentials; bootstrap is YAML + `oc apply` for phase 1 and an
+OLM bundle later. Nothing implemented yet. Reviewed against
 `<workspace>/src/github.com/openshift-online/hypershell` (HEAD `c53fb9bc`, 2026-11-24)
 and the live deployment in namespace `hypershell`.
 
@@ -114,6 +116,29 @@ The operator still needs *one* credential for the hypershell API itself:
 5. **Secret handling.** The service-account response returns `client_secret`
    once — write it to a Secret immediately, never log it, and handle rotation by
    re-issuing.
+
+## 6a. Adopted bootstrap (phase 1)
+
+Decisions (2026-11-24):
+
+- The operator authenticates to the hypershell API as a service account and
+  requests a per-gateway `OpenShellGatewayServiceAccount` for OpenShell.
+- Objects to create **before** installing `joczbox-operator` / `joczbox-relay`:
+  Keycloak client `joczbox-operator` (confidential, service account),
+  Keycloak public client `joczbox-relay` (authorization-code + PKCE), groups
+  `joczbox-users` (relay access) and — only when needed — `joczbox-admins`, and
+  the hypershell `RoleBinding` granting the operator's service account
+  `gateways:[read]` + `service_accounts:[create,read,list]` on the target
+  gateway (or the built-in `gateway:admin` initially).
+- Phase 1 ships these as YAML applied with `oc apply`. The OLM bundle will own
+  them later. A future `joczbox` Keycloak realm is the long-term target when it
+  is worth leaving the shared `hypershell` realm.
+- **Constraint:** Keycloak objects can be expressed as a `KeycloakRealmImport`
+  (`k8s.keycloak.org/v2beta1` exists, realm `hypershell` is managed by Keycloak),
+  but the hypershell `RoleBinding` is **not** a Kubernetes CRD — it must be
+  created through the hypershell API, which itself requires a bound identity.
+  Phase 1 therefore needs either an existing platform-admin identity or a
+  platform-team action for that single binding; everything else can be YAML.
 
 ## 7. Open questions
 
