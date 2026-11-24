@@ -40,7 +40,8 @@ These are measured, not assumed, and they constrain the design.
 | The `gateway.ogo.aknochow.io` CRDs were inert and have been removed | They existed with an orphan `OpenShellGateway/openshell` (`phase: Running`, namespace `ogo` absent) and no controller; removed 2026-11-24, `oc api-resources` now shows no such types |
 | A size knob exists upstream, not through Hypershell | `OpenShellGateway.spec.sandbox.workspaceStorageSize: 2Gi` (observed before removal) — evidence for T101, not a usable field here |
 | Unqualified `oc` lookups can fail transiently after CRD churn | Right after the removal, `oc get grpcroute -A` answered "server doesn't have a resource type"; the same query worked on the next invocation. During that window `gw-discover.sh` discovered an empty host and wrote `gateway_endpoint: "https://"`, breaking the CLI until re-run |
-| A legacy sandbox is still exposed | `service list` → `uf-phase1` web+svc still present alongside `sandbox-3` |
+| Legacy sandboxes are gone | `uf-phase1` (and its pod/PVC/routes/services) and stopped `fs-tri-bd7234328cfa` were deleted 2026-11-24; `sandbox list` and `service list` show only `sandbox-3`, and `sandbox-3` answers 200 |
+| Delete reporting races termination | `sandbox delete uf-phase1` returned `failed to delete 1 sandbox` although the gateway log shows `DeleteSandbox ... completed successfully`; a second call said `already deleted`. The post-delete verification runs while the workload pod/PVC are still Terminating |
 
 Two consequences:
 
@@ -94,6 +95,11 @@ Semantics that must be tested, not assumed:
   `Unknown`. Derived from exit code + `-o json` error payload, never from
   human-formatted text. Any unavoidable text match is documented and covered by
   a test.
+- **Delete reporting is unreliable by design:** the CLI may report failure after
+  a *successful* delete because its verification races pod/PVC termination
+  (observed 2026-11-24). The interface must therefore expose `Delete` as
+  idempotent — re-read state to decide success — and S6 must treat
+  "still Terminating" as progress, not as an error.
 - **Timeouts and retries:** per-call deadline; retry only `Unavailable`; no
   retry on auth failure (a refresh is attempted once, then fail closed).
 - **Idempotency:** read methods are safe; the interface must not expose writes
