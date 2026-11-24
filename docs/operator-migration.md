@@ -135,6 +135,9 @@ demonstrated twice (once scripted, once operator).
 
 ### S0 — Contract capture and shadow scaffolding
 
+> Detailed requirements, measured gateway facts, and the decisions that must be
+> answered first are in [`operator-s0-requirements.md`](operator-s0-requirements.md).
+
 - **Do:** inventory table above, golden fixtures from `sandbox-3`, gateway
   client skeleton, operator scaffold from the reference template, `Workspace`
   CRD with `spec` only, controller that **reads** and fills `status`.
