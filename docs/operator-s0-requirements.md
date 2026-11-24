@@ -242,6 +242,12 @@ Status (abridged): `phase`, `sandboxName`, `gatewayVersion`, `gatewayAuthMode`,
 Each has a recommendation; **Blocking** means it changes the code shape.
 Q1 and Q2 are settled; the rest are open.
 
+**Also relevant:** [`operator-agent-sandbox-impact.md`](operator-agent-sandbox-impact.md)
+— OpenShell already materialises each sandbox as an `agents.x-k8s.io` `Sandbox`
+CR owned by the gateway. S0 should add a `Sandbox` informer as a status source
+(never a write target), which also gives the operator k8s-native conditions
+without extra scopes beyond `sandboxes` get/list/watch.
+
 **Pending:** [`operator-hypershell-integration.md`](operator-hypershell-integration.md)
 proposes replacing Q3 (credential provisioning) and Q4 (discovery) with calls to
 the hypershell API — gateway records for discovery, gateway service accounts for
