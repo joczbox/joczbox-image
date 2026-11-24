@@ -37,16 +37,16 @@ These are measured, not assumed, and they constrain the design.
 | Templates, providers, settings are first-class | `sandbox template`, `provider create/refresh`, `settings get/set`; `created_from_workload_template` in get output |
 | CLI and server versions already skew | CLI package `openshell-0.1.7-1.fc44`; server `0.1.6-rhaiv.4` |
 | Non-interactive OIDC hooks exist | CLI env vars include `OPENSHELL_OIDC_CLIENT_SECRET`, `OPENSHELL_GATEWAY_ENDPOINTS`, `OPENSHELL_SYSTEM_GATEWAY_DIR`, `OPENSHELL_WORKSPACE` |
-| Unrelated OpenShell CRDs are installed but inert | `openshellgateways/policies/providers.gateway.ogo.aknochow.io` exist, `OpenShellGateway/openshell` reports `phase: Running`, but namespace `ogo` does not exist and no controller is deployed |
-| An unused size knob is exposed by that other install | `OpenShellGateway.spec.sandbox.workspaceStorageSize: 2Gi` — relevant to T101, not usable through Hypershell |
+| The `gateway.ogo.aknochow.io` CRDs were inert and have been removed | They existed with an orphan `OpenShellGateway/openshell` (`phase: Running`, namespace `ogo` absent) and no controller; removed 2026-11-24, `oc api-resources` now shows no such types |
+| A size knob exists upstream, not through Hypershell | `OpenShellGateway.spec.sandbox.workspaceStorageSize: 2Gi` (observed before removal) — evidence for T101, not a usable field here |
+| Unqualified `oc` lookups can fail transiently after CRD churn | Right after the removal, `oc get grpcroute -A` answered "server doesn't have a resource type"; the same query worked on the next invocation. During that window `gw-discover.sh` discovered an empty host and wrote `gateway_endpoint: "https://"`, breaking the CLI until re-run |
 | A legacy sandbox is still exposed | `service list` → `uf-phase1` web+svc still present alongside `sandbox-3` |
 
 Two consequences:
 
-1. **The ogo CRDs must not be used.** No controller reconciles them; a
-   `OpenShellPolicy` would sit inert. The orphan `OpenShellGateway/openshell`
-   (`phase: Running`, namespace gone) is misleading and should be deleted or
-   ignored explicitly.
+1. **The ogo CRDs are gone, so there is nothing to choose.** The Hypershell
+   install is the only target. (Had they remained, they were unusable: no
+   controller ran.)
 2. **The CLI is the only mature gateway client.** There is no Go SDK in evidence
    and no proto in the repo; `-o json` on every read makes a subprocess client
    viable and testable.
@@ -234,10 +234,11 @@ Status (abridged): `phase`, `sandboxName`, `gatewayVersion`, `gatewayAuthMode`,
 ## 8. Questions that need answers before implementation
 
 Each has a recommendation; **Blocking** means it changes the code shape.
+One (Q1) is already settled; the rest are open.
 
 | # | Question | Options | Recommendation | Blocking |
 |---|---|---|---|---|
-| Q1 | Which gateway is the target: the Hypershell install (current) or the `gateway.ogo.aknochow.io` CRDs (`OpenShellGateway`/`OpenShellPolicy`)? | (a) Hypershell only; (b) wait for/switch to the ogo operator; (c) support both | **(a)** — the ogo CRDs have no controller and the orphan CR is stale. Also delete the orphan `OpenShellGateway/openshell` and decide whether to uninstall those CRDs | Yes |
+| ~~Q1~~ | ~~Which gateway is the target: Hypershell or the `gateway.ogo.aknochow.io` CRDs?~~ | **Resolved 2026-11-24** — the ogo CRDs (and the orphan `OpenShellGateway/openshell`) were removed; Hypershell is the only target | — | No |
 | Q2 | How does the operator talk to the gateway? | (a) `openshell` CLI subprocess with `-o json`; (b) native gRPC from proto; (c) both behind the interface | **(a) now, (c) later.** No proto is available; the CLI is versioned and gives JSON. Ship the CLI in the manager image and pin it | Yes |
 | Q3 | Credentials: which OIDC client, and who creates it? | (a) dedicated `joczbox-operator` client in realm `hypershell`, secret in a k8s Secret; (b) reuse `fullsend-runner`; (c) per-namespace client | **(a)**. Requires an admin to create the client + audience mapper; the operator only consumes the Secret | Yes |
 | Q4 | Gateway discovery vs static config, and the RBAC cost | (a) discover via `grpcroute` label + gateway ConfigMap; (b) static flags/env; (c) discover, static override | **(c)**. Discovery handles reprovisioning (namespace hash changes); static override helps local dev | Yes |
@@ -271,8 +272,12 @@ operator exists), then `S0-b`, then `S0-c`/`S0-d` in parallel, then `S0-e`/`S0-f
 
 1. **Undocumented CLI file contract** — the token/metadata files are not a public
    API; pin the CLI and self-test on startup.
-2. **Identity drift** — namespace hash changes on reprovision; discovery must run
-   per reconcile, not once at startup.
+2. **Identity drift and discovery fragility** — the namespace hash changes on
+   reprovision, and discovery of *other* resources is not always stable
+   (a transient failure after CRD churn produced an empty endpoint). Discovery
+   must run per reconcile, use fully-qualified API names through client-go (never
+   `oc`), validate before trusting a result, and report a condition instead of
+   proceeding with a partial config.
 3. **Error classification by string matching** — mitigate with fixtures covering
    auth expiry, not-found, and gateway-down.
 4. **Schema lock-in** — group/name/field decisions are expensive to reverse

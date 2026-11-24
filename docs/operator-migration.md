@@ -322,9 +322,11 @@ demonstrated twice (once scripted, once operator).
 
 ## 12. Discovery tasks before S1
 
-1. **Does OpenShell expose sandbox CRDs?** If a `Sandbox`/`Workspace` CR exists,
-   the operator should create it directly and S6 collapses into a much smaller
-   step. Check the gateway's CRDs and the Hypershell chart.
+1. ~~**Does OpenShell expose sandbox CRDs?**~~ **Answered 2026-11-24:** no
+   sandbox CRD exists for this install. The only OpenShell CRDs were
+   `gateway.ogo.aknochow.io` (gateway/policy/provider) from a different,
+   controller-less install, and they have been removed. S6 targets the gateway
+   API, not a CRD.
 2. **What is the gateway's service-to-service auth story?** Confirm a Keycloak
    client-credentials grant usable by an operator SA (replaces `gw-discover`).
 3. **Is policy update atomic** for composed multi-CR policies, or does each
