@@ -129,7 +129,7 @@ post-start copy, and the trust model is documented.
 
 | Item | Notes |
 |---|---|
-| Basic/API clients | The exposure proxy strips `Authorization`; `bearer-passthrough` rejects Basic *and* rejects pairing tokens, so it is not a substitute. Browser access works via the session cookie; add an authenticating relay only if non-browser API clients must use the public URL |
+| Authenticating relay | **Decided 2026-11-24:** build a gateway-fronting relay for the service (15000) with user auth, server-side pairing-cookie injection and wake-on-connect. The public web client (4096) is upstream-blocked (not exposed, `Authorization` stripped, NetworkPolicy admits only supervisor traffic). See `operator-relay-identity.md` |
 | Pairing remains the browser auth | Keep pairing as the primary path; document the direct service UI (Basic over the local forward) |
 | `okd` refresh without `oc` | `gw-discover.sh` currently needs `oc`; add a Keycloak client-credentials/refresh-token path and metadata recovery |
 | Unattended refresh | systemd timer or gateway-side refresh; detect/repair `metadata.json` corruption |

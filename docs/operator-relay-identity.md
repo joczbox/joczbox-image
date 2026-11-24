@@ -1,7 +1,8 @@
 # Relay identity (T122) — options and verified constraints
 
-Status: **decision input, nothing implemented.** 2026-11-24. Follows the
-five-minute cluster check in
+Status: **decided 2026-11-24.** Proceed with a gateway-fronting relay for the
+service (15000); the public web client (4096) is recorded as upstream-blocked.
+Nothing implemented yet. Follows the five-minute cluster check in
 [`operator-agent-sandbox-impact.md`](operator-agent-sandbox-impact.md).
 
 Question: for an authenticating relay in front of a workspace (T122), what
@@ -91,11 +92,53 @@ It **cannot** serve 4096 (the OpenCode web client) because:
    `uf-phase1-router-ingress` policy from an earlier experiment existed in the
    workload namespace and was removed on 2026-11-24.)
 
-## 5. Impact on the plan
+## 5. Decision (2026-11-24)
 
-- **T122** splits into: (a) gateway-fronting authenticating relay — deliverable;
-  (b) public web client — blocked upstream.
+**Option 2 is adopted.** A gateway-fronting authenticating relay serves the
+OpenCode service (15000). The public web client (4096) is **upstream-blocked**
+until OpenShell provides a supported exposure/credential-pass-through or a
+relay-ingress allowance; it stays on local forwards.
+
+## 6. Relay requirements (for the implementation spec)
+
+Target topology:
+
+```text
+browser -> relay (public host, own TLS + session) -> gateway --svc hostname -> sandbox service :15000
+```
+
+1. **User authentication is the relay's.** The browser never sees the pairing
+   link. Mechanism is an open item (OIDC via the hypershell realm, or a local
+   credential store); the relay owns the session cookie on its own host.
+2. **Upstream credential is server-side.** The relay mints a pairing code by
+   executing `k8s-pair` in the sandbox through the gateway SDK (`Exec().Run`),
+   redeems it at `/auth/connect/<code>` to obtain
+   `opencode_session_15000`, caches it per workspace (~30 day lifetime), and
+   injects it as `Cookie` on upstream requests. Refresh on 401 by re-minting.
+   (Basic cannot be used: the gateway strips `Authorization`.)
+3. **Wake-on-connect.** If the sandbox is `Stopped`/has no pod, call `start` via
+   the gateway SDK, wait for `Ready`, then ensure the upstream cookie. Requests
+   during wake wait on a bounded queue.
+4. **Streaming.** Forward SSE/WebSocket without buffering; no response
+   rewriting; idle timeout above the sandbox's own.
+5. **Routing.** Path-preserving proxy to the single upstream; the relay's host
+   is the browser origin, so the gateway `Origin` rewrite is no longer needed
+   for relay traffic (it stays for direct `--svc` consumers).
+6. **Failure surfacing.** Distinguish `Unauthenticated`, `SandboxStopped`
+   (waking), `GatewayUnavailable`, and upstream `5xx`; never leak the upstream
+   cookie or pairing code in logs or errors.
+7. **Isolation.** The relay runs as a normal pod; it must not require
+   NetworkPolicy exceptions into sandbox pods, and must not be placed inside a
+   sandbox.
+
+Deliberately out of scope: serving 4096, single-origin path routing for both
+ports, and any direct Service/pod-IP targeting.
+
+## 7. Impact on the plan
+
+- **T122** splits into: (a) gateway-fronting relay — **decided, deliverable**;
+  (b) public web client — **upstream-blocked**.
 - **S3** keeps the gateway expose path; `status.serviceFQDN` is recorded as
-  observed-but-unusable for traffic until (3) lands.
-- The relay is now an explicit deliverable with a known target, not an
-  open-ended "single-origin problem".
+  observed-but-unusable for traffic until a supported ingress allowance exists.
+- The relay is a companion deliverable, not an operator reconciler: it consumes
+  the same gateway client and sandbox state, and can ship independently.
