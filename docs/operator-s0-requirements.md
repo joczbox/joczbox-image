@@ -242,6 +242,12 @@ Status (abridged): `phase`, `sandboxName`, `gatewayVersion`, `gatewayAuthMode`,
 Each has a recommendation; **Blocking** means it changes the code shape.
 Q1 and Q2 are settled; the rest are open.
 
+**Pending:** [`operator-hypershell-integration.md`](operator-hypershell-integration.md)
+proposes replacing Q3 (credential provisioning) and Q4 (discovery) with calls to
+the hypershell API — gateway records for discovery, gateway service accounts for
+credentials. If adopted, both questions close without a Keycloak bootstrap or
+cluster-scoped RBAC.
+
 | # | Question | Options | Recommendation | Blocking |
 |---|---|---|---|---|
 | ~~Q1~~ | ~~Which gateway is the target: Hypershell or the `gateway.ogo.aknochow.io` CRDs?~~ | **Resolved 2026-11-24** — the ogo CRDs (and the orphan `OpenShellGateway/openshell`) were removed; Hypershell is the only target | — | No |
