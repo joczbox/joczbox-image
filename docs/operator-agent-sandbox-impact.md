@@ -173,14 +173,18 @@ passes `deploy/smoke.sh`.
 | Image change while stopped | Patch to the older digest (`5ed022d2…`) stuck; `sandbox start` created a **new pod** (UID changed) running the patched image; marker file timestamp and data checksum unchanged; `rg` absent (as expected for that image) |
 | Reverse rollout | Stop → patch back to `a8af12f5…` → start: new pod UID, `rg` present, marker/checksum still unchanged |
 | Delete | Sandbox delete garbage-collected the pod, PVC and Service (the CLI again reported a failure that was a success-in-progress) |
+| Declared ports + `service: true` | Headless Service published exactly `web:4096`, `zellij:8082`, `svc:15000` (derived from `containerPorts`); FQDN retained while stopped |
+| Reachability from an ordinary pod | FQDN resolved to the pod IP, but **all three ports were unreachable** — `openshell-sandbox-workloads` admits only supervisor pods on 5500 |
+| `podIPs` across stop/start | Cleared while stopped, new IP after start — a good stop signal, but not an admissible data path |
 
 Operational consequences:
 
 - **Rollout recipe (interim):** `stop` → patch `podTemplate` image → `start`,
   verify by pod UID + a data checksum. This preserves `/sandbox` and the
   OpenCode database; processes restart, so no in-memory state survives.
-- **`serviceFQDN` is a usable routing identity** for an authenticating relay
-  (T122) once OpenShell sets `service: true`; the headless Service is
-  cluster-internal only.
+- **`serviceFQDN` is *not* a usable data path yet.** It resolves and survives
+  stop, but OpenShell's NetworkPolicies admit only supervisor traffic on 5500,
+  so neither the Service nor the pod IP can be reached by a relay. See
+  [`operator-relay-identity.md`](operator-relay-identity.md).
 - **Never delete/re-apply the CRDs.** The v1alpha1 removal wiped the live
   sandbox; see Risk 5.
