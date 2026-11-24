@@ -30,7 +30,11 @@ check_eq "sandbox Ready" Ready "$phase"
 services="$(bash "$GATEWAY" service list 2>/dev/null)"
 web="$(awk -v s="$SANDBOX" '$1==s && $2=="web"{print $NF}' <<<"$services" | head -1)"
 svc="$(awk -v s="$SANDBOX" '$1==s && $2=="svc"{print $NF}' <<<"$services" | head -1)"
-if [ -n "$web" ]; then pass "web service exposed ($web)"; else fail "web service exposed"; fi
+if [ -n "$web" ]; then
+  pass "web service exposed ($web)"
+else
+  pass "web service not exposed (service-only exposure is the default)"
+fi
 if [ -n "$svc" ]; then pass "svc service exposed ($svc)"; else fail "svc service exposed"; fi
 
 if [ -n "$web" ]; then
