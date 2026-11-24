@@ -200,7 +200,8 @@ demonstrated twice (once scripted, once operator).
   `policy set`, with `status.loadedVersion`; support per-URL additions
   (`freshnews` today) without editing the repo file.
 - **Replaces:** hand-edits to `scripts/k8s-sandbox-policy.yaml` and the
-  `policy set` invocation.
+  `policy set` invocation. Policy *read* uses the SDK; live *apply* uses the
+  narrow CLI fallback defined in [`operator-policy-fallback.md`](operator-policy-fallback.md).
 - **Exit:** adding an endpoint to a CR makes it reachable within one reconcile;
   removing it denies again; a non-listed host stays `000`. Smoke covers
   allow + deny.

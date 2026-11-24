@@ -93,9 +93,8 @@ type Gateway interface {
 Semantics that must be tested, not assumed:
 
 - **Error taxonomy:** `NotFound`, `Unauthenticated`, `Unavailable`, `Invalid`,
-  `Unknown`. Derived from exit code + `-o json` error payload, never from
-  human-formatted text. Any unavoidable text match is documented and covered by
-  a test.
+  `Unknown`. The SDK already exposes this set as typed `ErrorCode` values, so the
+  operator maps rather than parses. No human-formatted output is inspected.
 - **Delete reporting is unreliable by design:** the CLI may report failure after
   a *successful* delete because its verification races pod/PVC termination
   (observed 2026-11-24). The interface must therefore expose `Delete` as
@@ -241,12 +240,12 @@ Status (abridged): `phase`, `sandboxName`, `gatewayVersion`, `gatewayAuthMode`,
 ## 8. Questions that need answers before implementation
 
 Each has a recommendation; **Blocking** means it changes the code shape.
-One (Q1) is already settled; the rest are open.
+Q1 and Q2 are settled; the rest are open.
 
 | # | Question | Options | Recommendation | Blocking |
 |---|---|---|---|---|
 | ~~Q1~~ | ~~Which gateway is the target: Hypershell or the `gateway.ogo.aknochow.io` CRDs?~~ | **Resolved 2026-11-24** — the ogo CRDs (and the orphan `OpenShellGateway/openshell`) were removed; Hypershell is the only target | — | No |
-| Q2 | How does the operator talk to the gateway? | (a) `openshell` CLI subprocess with `-o json`; (b) `ai-openshell/sdk-go` behind our own interface; (c) hand-written gRPC | **(b), pending confirmation.** The SDK provides typed errors, in-memory client-credentials with auto-renewal, pagination/label selectors, `Watch`/`WaitReady`, create-time labels/policy/exposures, and `DeleteOptions.AllowMissing`. Gap: live policy *update* is not in its public surface (policy is settable at create), so the CLI remains for that single operation and for parity captures | Yes |
+| ~~Q2~~ | ~~How does the operator talk to the gateway?~~ | **Resolved 2026-11-24: option (b)** — `ai-openshell/sdk-go` pinned at **v0.1.7** behind our own `Gateway` interface. Typed errors, in-memory client-credentials, `Watch`/`WaitReady`, pagination/labels, create-time policy/exposures, `DeleteOptions.AllowMissing`. The one gap — applying a policy document to a live sandbox — is a narrow CLI fallback specified in [`operator-policy-fallback.md`](operator-policy-fallback.md) | — | No |
 | Q3 | Credentials: which OIDC client, and who creates it? | (a) dedicated `joczbox-operator` client in realm `hypershell`, secret in a k8s Secret; (b) reuse `fullsend-runner`; (c) per-namespace client | **(a)**. Requires an admin to create the client + audience mapper; the operator only consumes the Secret | Yes |
 | Q4 | Gateway discovery vs static config, and the RBAC cost | (a) discover via `grpcroute` label + gateway ConfigMap; (b) static flags/env; (c) discover, static override | **(c)**. Discovery handles reprovisioning (namespace hash changes); static override helps local dev | Yes |
 | Q5 | Is a `Workspace` one org or one sandbox? | (a) CR per org, sandbox named in spec; (b) CR per sandbox | **(a)** for now — matches the product language and the org workflow; multi-sandbox becomes `Workspace.spec.instances` later | Yes |
