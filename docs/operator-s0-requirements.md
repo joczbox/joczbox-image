@@ -124,7 +124,10 @@ Semantics that must be tested, not assumed:
 ### R5 — Read-only reconciler
 
 - Watches `Workspace`; also requeues on a fixed interval (Q10) because the
-  gateway has no watch.
+  gateway has no watch. Additionally watches `agents.x-k8s.io` `Sandbox` CRs
+  read-only: OpenShell creates one per sandbox (labeled
+  `openshell.ai/managed-by=openshell`), and its `Ready`/`Suspended` conditions
+  and pod identity corroborate the gateway's phase without extra write scope.
 - Maps one CR to at most one sandbox (Q5); claims are explicit and checked
   against other CRs to prevent two CRs reporting the same sandbox.
 - Status fields: `phase`, `sandboxName`, `gatewayVersion`, `policyVersion`,

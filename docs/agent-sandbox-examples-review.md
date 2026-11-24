@@ -122,3 +122,75 @@ for us is the shape of the resources, not the workload.
 3. Is there an upstream plan for OpenShell to use `SandboxClaim`/warm pools?
 4. Should our operator expose a `Workspace.spec.resources` block now (CPU,
    memory, ephemeral storage) even if the gateway ignores it until supported?
+
+## 8. Can the joczbox image be expressed as an agent-sandbox example?
+
+**Yes — it is self-contained.** The entrypoint has no dependency on the
+OpenShell runtime (`grep openshell scripts/k8s-entrypoint.sh` is empty); it
+starts Zellij web, the OpenCode service and web client, Dewey and Replicator,
+and writes `/sandbox/tokens.env`. Everything it needs is the image, a writable
+`/sandbox`, and env.
+
+A minimal plain-Sandbox form looks like this (illustrative, not applied):
+
+```yaml
+apiVersion: agents.x-k8s.io/v1beta1
+kind: Sandbox
+metadata:
+  name: joczbox
+spec:
+  service: true                     # optional: stable identity + FQDN
+  podTemplate:
+    spec:
+      securityContext:
+        runAsUser: 1000             # image USER dev
+        fsGroup: 1000               # makes the PVC writable for dev
+      containers:
+        - name: workspace
+          image: registry.example.com/joczbox/joczbox-image@sha256:a8af12f5…
+          env:
+            - name: OPENCODE_SERVER_PASSWORD
+              valueFrom: { secretKeyRef: { name: joczbox-runtime, key: OPENCODE_SERVER_PASSWORD, optional: true } }
+            - name: OPENCODE_PROJECT_DIR
+              value: /sandbox/src/github.com/joczbox
+          ports:
+            - { name: web,    containerPort: 4096 }
+            - { name: zellij, containerPort: 8082 }
+            - { name: svc,    containerPort: 15000 }
+          volumeMounts:
+            - { name: workspace, mountPath: /sandbox }
+          resources:
+            requests: { cpu: 500m, memory: 1Gi, ephemeral-storage: 2Gi }
+  volumeClaimTemplates:
+    - metadata: { name: workspace }
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources: { requests: { storage: 5Gi } }
+```
+
+That runs the workspace. What it does **not** give you is the platform around
+it, and the deltas are exactly our operator's job:
+
+| Delta | Consequence |
+|---|---|
+| Only `4096` binds `0.0.0.0`; the OpenCode service (`15000`) and Zellij web (`8082`) bind `127.0.0.1` in the entrypoint | A Service cannot reach them without either making the bind addresses configurable or adding a small forwarder sidecar. `kubectl port-forward` works today |
+| `service: true` creates a headless Service on the sandbox runtime port (`5500`), not on our app ports | Stable DNS yes; app exposure needs our own Service/HTTPRoute |
+| No OpenShell supervisor / boundary | No binary-identity egress policy, no token grants, no gateway records, no `sandbox exec` API, no service expose/pairing proxy |
+| Egress is unrestricted by default | Must add NetworkPolicy (or accept it) — our per-binary OpenShell policy is stronger |
+| Secrets arrive as pod env (`secretKeyRef`) | Cleaner than the gateway's literal env injection, but changes how `create-sandbox.sh` supplies them |
+| Pairing | `k8s-pair` still works, but `OPENCODE_PAIR_URL` must point at whatever URL actually reaches `15000`; without the OpenShell proxy there is no auth-stripping gateway in front |
+| Persistence | Same agent-sandbox semantics: stop retains, delete GCs |
+
+So the image is expressible as an example today, and doing so is useful as a
+**reference harness**: it isolates image/entrypoint problems from OpenShell and
+gives us a fallback deployment shape if the gateway is unavailable. It is not a
+replacement for the platform, and the example would be misleading upstream
+unless it includes the NetworkPolicy and an exposure story.
+
+### Adjustment needed if we ever publish it
+
+- Make the bind addresses configurable (`ZELLIJ_WEB_IP`, `OPENCODE_SERVICE_HOST`)
+  so `15000`/`8082` can be Service-reachable.
+- Provide a Service selecting `status.selector` plus an HTTPRoute for `4096`.
+- Ship a default-deny NetworkPolicy with the lab/GitHub allowlists.
+- Use `secretKeyRef` for `OPENCODE_SERVER_PASSWORD` and `GH_TOKEN`.

@@ -140,7 +140,10 @@ demonstrated twice (once scripted, once operator).
 
 - **Do:** inventory table above, golden fixtures from `sandbox-3`, gateway
   client skeleton, operator scaffold from the reference template, `Workspace`
-  CRD with `spec` only, controller that **reads** and fills `status`.
+  CRD with `spec` only, controller that **reads** and fills `status`. Add a
+  read-only `agents.x-k8s.io` `Sandbox` informer: OpenShell materialises every
+  sandbox as a `Sandbox` CR (owned by the gateway), and its conditions/pod
+  identity are the best k8s-native status source.
 - **Replaces:** nothing.
 - **Exit:** `kubectl get workspaces` shows `sandbox-3` with `phase: Ready`,
   correct endpoint, and conditions derived from live state; no writes occur
@@ -172,6 +175,9 @@ demonstrated twice (once scripted, once operator).
 
 - **Do:** call `expose`/`unexpose` through the gateway client; put exposure
   state in `status.endpoints`; make idempotent (no-op when unchanged).
+  Verified alternative for a future relay: agent-sandbox's `service: true`
+  yields a stable `status.serviceFQDN`, so an authenticating relay (T122) can
+  route per sandbox without the gateway's expose path.
 - **Replaces:** the *expose* half of `phase2/apply.sh` and `pair.sh`'s URL
   handling.
 - **Exit:** a fresh sandbox reaches "pairing link works in a browser" with only
@@ -217,9 +223,10 @@ demonstrated twice (once scripted, once operator).
 - **Replaces:** `create-sandbox.sh`, `teardown.sh`.
 - **Exit:** `kubectl apply` → Ready sandbox; `kubectl delete` → sandbox and its
   exposed service gone, route cleaned; unrelated spec edits cause no recreate.
-- **Risk:** **data loss** — the workspace PVC is `reclaim=Delete`. Gate
-  recreate-triggering fields behind an admission check and require the
-  persistence decision (T101/T110) before enabling any in-place rollout.
+- **Risk:** **data loss** on delete — verified: deleting the sandbox
+  garbage-collects its PVC and Service, while `stop` retains them (see S8).
+  Gate recreate-triggering fields behind an admission check, and never treat
+  `stop` as deletion.
 
 ### S7 — Own bootstrap and seeding
 
@@ -238,14 +245,17 @@ demonstrated twice (once scripted, once operator).
 
 - **Do:** `ImageBuild` CR (or BuildConfig watch) → digest in
   `status.imageDigest`; a `Workspace` may pin a digest or follow the stream;
-  rollout is an explicit action (annotation) with a data-safety precondition.
+  rollout is an explicit action. **Verified rollout path:** `stop` (agent-sandbox
+  `operatingMode: Suspended`), patch `podTemplate.spec.containers[0].image`,
+  `start` — the pod is recreated from the patched template on the same PVC, with
+  `/sandbox` byte-identical. Prove it with a pod-UID change plus a data checksum.
 - **Replaces:** `build.sh`, manual digest copying, the "live sandbox is N builds
   behind" drift noted in the review.
-- **Exit:** a build promotes to a digest, a workspace pinned to it reports
-  `Ready`, and the operator refuses a rollout while persistence is unproven
-  unless forced.
-- **Prerequisite:** T110/T101. Until then, rollout = recreate = data loss, so
-  this step is last for a reason.
+- **Exit:** a build promotes to a digest, the operator rolls it out via
+  stop/patch/start, data checks pass, and the workspace returns `Ready`.
+- **Caveats:** the patch path is tolerated by the gateway but undocumented —
+  request first-class support; processes restart, so there is no memory-state
+  retention (`suspend` is rejected by the Kubernetes driver).
 
 ### S9 — Multi-org, pairing API, and retirement
 
@@ -312,6 +322,13 @@ demonstrated twice (once scripted, once operator).
    composition or concurrent CRs will flap.
 6. **Transition ambiguity** — both script and operator "work", masking a missed
    reconcile. Shadow mode plus parity diffs are the mitigation.
+7. **CRD upgrades destroy sandboxes** — the agent-sandbox upgrade to v1.0.12
+   removed `v1alpha1` and garbage-collected the live `sandbox-3` sandbox, pod,
+   PVC and Service (2026-11-24). The operator must never delete/re-apply those
+   CRDs and must document a storage-version/backup procedure.
+8. **Undocumented rollout mechanism** — stop/patch-image/start works and is
+   verified, but is not a supported API; pin behaviour with tests and fail
+   closed if the gateway starts reverting `podTemplate`.
 
 ## 11. What stays outside the operator
 
