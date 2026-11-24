@@ -249,6 +249,10 @@ demonstrated twice (once scripted, once operator).
   `operatingMode: Suspended`), patch `podTemplate.spec.containers[0].image`,
   `start` — the pod is recreated from the patched template on the same PVC, with
   `/sandbox` byte-identical. Prove it with a pod-UID change plus a data checksum.
+  **Decided 2026-11-24:** ship this path behind a feature flag
+  (`--enable-pod-template-rollout`, off by default), with the pod-UID +
+  checksum verification as a precondition and an immediate abort if the gateway
+  starts reverting `podTemplate`.
 - **Replaces:** `build.sh`, manual digest copying, the "live sandbox is N builds
   behind" drift noted in the review.
 - **Exit:** a build promotes to a digest, the operator rolls it out via
