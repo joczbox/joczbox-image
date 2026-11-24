@@ -17,6 +17,7 @@ point-in-time record. Updated 2026-11-23.
 | [`operator-policy-fallback.md`](operator-policy-fallback.md) | The single permitted CLI use: applying a policy document to a live sandbox (contract, protocol, security, removal criteria) |
 | [`operator-hypershell-integration.md`](operator-hypershell-integration.md) | Proposal: use hypershell for gateway discovery and per-gateway credentials (may supersede Q3/Q4); sandbox lifecycle stays with OpenShell |
 | [`operator-agent-sandbox-impact.md`](operator-agent-sandbox-impact.md) | Agent Sandbox is already OpenShell's runtime substrate: observe its `Sandbox` CRs, never own them; suspend/resume may retire the persistence blocker |
+| [`agent-sandbox-examples-review.md`](agent-sandbox-examples-review.md) | Review of the upstream examples (opencode-sandbox in detail): gap analysis, adoptable patterns, and which examples map to T110/T122/S3/S5/S8/S9 |
 | [`../deploy/phase1/README.md`](../deploy/phase1/README.md) | Namespace, BuildConfig, sandbox creation, forwards, secrets |
 | [`../deploy/phase2/README.md`](../deploy/phase2/README.md) | Service exposure, per-sandbox HTTPRoute, pairing cookie, `Origin` rewrite |
 | [`../deploy/sandbox/README.md`](../deploy/sandbox/README.md) | In-sandbox org workflow, egress allowlisting, host-only gaps |
