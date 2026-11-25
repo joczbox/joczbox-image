@@ -1,8 +1,29 @@
 # S0 — Contract capture and shadow scaffolding (deep review)
 
-Status: **design review, nothing implemented.** Written 2026-11-24, derived
-from live inspection of the `okd` cluster and the installed CLI. Parent:
-[`operator-migration.md`](operator-migration.md).
+Status: **implemented and shadow-verified 2026-11-25.** This is the original
+design review, kept as the record of what was measured before implementation.
+The delivered state, the success-criteria evidence and the bootstrap are in
+`joczbox-operator/specs/001-workspace-operator-s0/shadow-results.md`. Written
+2026-11-24 from live inspection of the `okd` cluster and the installed CLI.
+Parent: [`operator-migration.md`](operator-migration.md).
+
+> **Decisions since this review.** Where this document disagrees with the
+> operator spec, the spec wins:
+> - **Q2**: the gateway client is `ai-openshell/sdk-go` v0.1.7 behind our
+>   interface, not the CLI. The CLI remains only the policy-apply fallback.
+> - **Q4**: discovery is the hypershell `Gateway` record; the `grpcroutes`
+>   fallback was removed, so there is one discovery path by design.
+> - **Single namespace**: the operator runs with a `Role` in `joczbox`, so the
+>   `Sandbox` informer, gateway-namespace reads and cluster-scoped `grpcroute`
+>   access are gone.
+> - **Conditions** are `Valid`/`Deployed`/`Ready`/`GatewayReachable`; the earlier
+>   `SandboxFound`/`Exposed`/`PolicyLoaded` set was replaced by the
+>   reference-operator convention.
+> - **Two grants**, not one: the management API (`aud=hypershell-api`) and the
+>   gateway (`aud=<gateway client>`) cannot share a Keycloak client.
+> - **Events** are deferred (no consumer; keeps the audit claim status-only).
+> - **Fixtures** are status-only for S0; the broader object capture arrives with
+>   exposure ownership.
 
 S0 exists to make later steps cheap: a gateway client with real credentials, a
 read-only `Workspace` controller that mirrors reality, and golden fixtures that
