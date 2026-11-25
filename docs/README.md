@@ -18,6 +18,7 @@ point-in-time record. Updated 2026-11-23.
 | [`operator-hypershell-integration.md`](operator-hypershell-integration.md) | Proposal: use hypershell for gateway discovery and per-gateway credentials (may supersede Q3/Q4); sandbox lifecycle stays with OpenShell |
 | [`operator-agent-sandbox-impact.md`](operator-agent-sandbox-impact.md) | Agent Sandbox is already OpenShell's runtime substrate: observe its `Sandbox` CRs, never own them; stop/start plus an image edit is a verified rollout (experiments in §9) |
 | [`agent-sandbox-examples-review.md`](agent-sandbox-examples-review.md) | Review of the upstream examples (opencode-sandbox in detail): gap analysis, adoptable patterns, and which examples map to T110/T122/S3/S5/S8/S9 |
+| [`reference-operator-review.md`](reference-operator-review.md) | arkmq-org-broker-operator review: reconciliation loop, error taxonomy, three-condition status model, and adopt/adapt/reject guidance for joczbox-operator |
 | [`operator-relay-identity.md`](operator-relay-identity.md) | T122 decision: gateway-fronting relay for 15000 with wake-on-connect and server-side cookie; 4096 upstream-blocked; relay requirements included |
 | [`../deploy/phase1/README.md`](../deploy/phase1/README.md) | Namespace, BuildConfig, sandbox creation, forwards, secrets |
 | [`../deploy/phase2/README.md`](../deploy/phase2/README.md) | Service exposure, per-sandbox HTTPRoute, pairing cookie, `Origin` rewrite |
