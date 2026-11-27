@@ -17,7 +17,7 @@
 # /home/dev. UF tool versions come from the pinned base image; zellij and
 # OpenCode are pinned below. Refresh the base pin with:
 #   skopeo inspect docker://quay.io/unbound-force/opencode-dev:latest | jq -r .Digest
-ARG BASE_IMAGE=quay.io/unbound-force/opencode-dev@sha256:a5096ed23f193275d453d70d54bf04833c53329061af2af36f6fce8bd303a03b
+ARG BASE_IMAGE=quay.io/unbound-force/opencode-dev@sha256:00de79338304e8f467ae096da376e0441942f14c77d07be0cae37e66e7632cd1
 FROM ${BASE_IMAGE}
 # Re-declare the global ARG so it is visible inside the build stage (used in
 # /etc/uf-tool-versions.txt).

@@ -27,7 +27,7 @@ are the password path.
 
 ## Base image
 
-`quay.io/unbound-force/opencode-dev@sha256:a5096ed2…` (pinned in
+`quay.io/unbound-force/opencode-dev@sha256:00de7933…` (pinned in
 `Containerfile.k8s`). The base/UDI Containerfiles remain in the
 `unbound-force/containerfile` repository; this repo owns the sandbox layer.
 
