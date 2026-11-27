@@ -96,6 +96,39 @@ cat >"$XDG_CONFIG_HOME/opencode/opencode.json" <<EOF
       "models": {
         "$OPENCODE_LLM_MODEL": { "name": "Lab model" }
       }
+    },
+    "hosted": {
+      "npm": "@ai-sdk/openai-compatible",
+      "name": "Hosted LLM",
+      "options": {
+        "baseURL": "https://llm.example.com/v1",
+        "timeout": 7200000,
+        "apiKey": "{env:HOSTED_LLM_API_KEY}"
+      },
+      "models": {
+        "rits/zai-org/glm-5-3": {
+          "modalities": {
+            "input": ["text"],
+            "output": ["text"]
+          },
+          "name": "rits/zai-org/glm-5-3",
+          "limit": {
+            "context": 1000000,
+            "output": 128000
+          }
+        },
+        "rits/deepseek-ai/DeepSeek-V4.1-Flash-1017": {
+          "modalities": {
+            "input": ["text", "image"],
+            "output": ["text"]
+          },
+          "name": "rits/deepseek-ai/DeepSeek-V4.1-Flash-1017",
+          "limit": {
+            "context": 1000000,
+            "output": 262144
+          }
+        }
+      }
     }
   },
   "model": "lab/$OPENCODE_LLM_MODEL",
