@@ -1,0 +1,30 @@
+# Seed/publish Job image.
+#
+# Built on the workspace image so the Job has the same git/gh/jq toolchain the
+# sandbox has, plus the OpenShell CLI it needs to reach the gateway. The Job
+# never runs inside the sandbox and never receives the workspace PVC.
+#
+# The publish toolchain (gitleaks, pre-commit) is added by T038 with the publish
+# script; the seed script needs only git, jq and the CLI.
+#
+# Build in-cluster (the ImageStreamTag resolves inside the namespace):
+#   oc start-build joczbox-publish --from-dir=. --follow
+ARG BASE_IMAGE=registry.example.com/joczbox/joczbox-image:latest
+ARG CLI_IMAGE=quay.io/opendatahub/odh-openshell-cli:v0.1.10-rhaiv.3
+
+FROM ${CLI_IMAGE} AS cli
+
+FROM ${BASE_IMAGE}
+
+USER root
+
+COPY --from=cli /usr/local/bin/openshell /usr/local/bin/openshell
+COPY images/publish /usr/local/share/joczbox-publish
+
+RUN chmod 0755 /usr/local/share/joczbox-publish/*.sh \
+    && /usr/local/bin/openshell --version
+
+# The workspace image runs as an arbitrary non-root UID; keep that contract.
+USER 1001150000
+
+ENTRYPOINT ["/usr/local/share/joczbox-publish/seed.sh"]
