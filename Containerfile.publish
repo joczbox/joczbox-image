@@ -4,8 +4,9 @@
 # sandbox has, plus the OpenShell CLI it needs to reach the gateway. The Job
 # never runs inside the sandbox and never receives the workspace PVC.
 #
-# The publish toolchain (gitleaks, pre-commit) is added by T038 with the publish
-# script; the seed script needs only git, jq and the CLI.
+# The publish script carries a dependency-free secret scan (gitleaks-style
+# patterns over base..branch and the final tree) and runs pre-commit when the
+# repository configures it. The base image already carries git, curl and jq.
 #
 # Build in-cluster (the ImageStreamTag resolves inside the namespace):
 #   oc start-build joczbox-publish --from-dir=. --follow
