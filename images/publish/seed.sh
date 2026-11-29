@@ -118,8 +118,12 @@ while IFS= read -r repo; do
   # header; Basic auth is not accepted for this token type. A public repository
   # clones without it.
   if [ -n "${FORGEJO_TOKEN:-}" ]; then
-    GIT_TERMINAL_PROMPT=0 git -c http.extraheader="Authorization: token $FORGEJO_TOKEN" \
-      clone --quiet "$url" "$clone" >/dev/null 2>&1
+    # Pass the header through git's config environment, not argv, so the token
+    # is not visible in the process command line.
+    GIT_TERMINAL_PROMPT=0 GIT_CONFIG_COUNT=1 \
+      GIT_CONFIG_KEY_0=http.extraheader \
+      GIT_CONFIG_VALUE_0="Authorization: token $FORGEJO_TOKEN" \
+      git clone --quiet "$url" "$clone" >/dev/null 2>&1
   else
     GIT_TERMINAL_PROMPT=0 git clone --quiet "$url" "$clone" >/dev/null 2>&1
   fi

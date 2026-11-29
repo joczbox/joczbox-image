@@ -1,22 +1,20 @@
 #!/usr/bin/env bash
-# Publish one validated task branch from a workspace to the in-cluster Forgejo.
+# Gate one task branch and upload a validated bundle to the provider sandbox.
 #
-# Runs in the host-side publish Job, never inside the workspace. It downloads
-# the repository through the gateway, makes it safe to read, runs the gates,
-# pushes the branch and opens a pull request through the Forgejo API.
+# Runs in the host-side publish Job, never inside the workspace. The Job holds
+# no write credential: it downloads the repository through the gateway, makes it
+# safe to read, runs the gates, bundles the branch and uploads the bundle. The
+# operator then executes push.sh in the provider sandbox with the placeholder.
 #
 # Environment:
 #   REPO, BRANCH, BASE, ORG, OWNER, SANDBOX, WORKSPACE   identity (required)
 #   GATEWAY_NAME, GATEWAY_ENDPOINT                      gateway (required)
-#   FORGE_URL, FORGE_API_URL                            Forgejo bases
-#   PUSH_TOKEN                                          write credential (Secret)
+#   PUSH_SANDBOX                                        provider sandbox (required)
+#   FORGE_URL, FORGE_API_URL                            Forgejo bases for push.sh
 #   OIDC_*                                              operator client credentials
 #   RESULT_PATH                                         /workspace/publish-result.json
 #   SRC_ROOT                                            /sandbox/src
 #   ALLOWED_PATHS                                       optional space-separated allow list
-#
-# The token and the OIDC secret are never printed and are redacted from every
-# sink the Job writes (logs, result file, termination message).
 set -uo pipefail
 
 : "${REPO:?REPO is required}"
@@ -27,11 +25,8 @@ set -uo pipefail
 : "${WORKSPACE:?WORKSPACE is required}"
 : "${GATEWAY_NAME:?GATEWAY_NAME is required}"
 : "${GATEWAY_ENDPOINT:?GATEWAY_ENDPOINT is required}"
+: "${PUSH_SANDBOX:?PUSH_SANDBOX is required}"
 : "${RESULT_PATH:?RESULT_PATH is required}"
-PUSH_SANDBOX=${PUSH_SANDBOX:-}
-if [ -z "$PUSH_SANDBOX" ]; then
-  : "${PUSH_TOKEN:?PUSH_TOKEN is required when PUSH_SANDBOX is not set}"
-fi
 
 SRC_ROOT=${SRC_ROOT:-/sandbox/src}
 FORGE_URL=${FORGE_URL:-https://forgejo.example.com}
@@ -39,8 +34,6 @@ FORGE_API_URL=${FORGE_API_URL:-https://forgejo.example.com/api/v1}
 OWNER=${OWNER:-$(basename "$ORG")}
 ALLOWED_PATHS=${ALLOWED_PATHS:-}
 WORK=${WORK_DIR:-/workspace}
-# The workspace image sets HOME/XDG_CONFIG_HOME to /sandbox/home, which is not
-# writable in the Job pod and would hide the CLI identity we write below.
 export HOME=${HOME_DIR:-/tmp/home}
 export XDG_CONFIG_HOME="$HOME/.config" XDG_CACHE_HOME="$HOME/.cache" \
   XDG_DATA_HOME="$HOME/.local/share" XDG_STATE_HOME="$HOME/.local/state"
@@ -48,45 +41,38 @@ export OPENSHELL_GATEWAY="$GATEWAY_NAME"
 mkdir -p "$HOME" "$WORK" "$XDG_CONFIG_HOME" "$XDG_CACHE_HOME"
 export GIT_TERMINAL_PROMPT=0 GIT_NO_REPLACE_OBJECTS=1
 
-# redact removes the credentials from any string before it is written anywhere.
+# redact removes the OIDC secret from any string before it is written anywhere.
 redact() {
   local text=$1
-  if [ -n "${PUSH_TOKEN:-}" ]; then
-    text=${text//"$PUSH_TOKEN"/[redacted]}
-  fi
   if [ -n "${OIDC_CLIENT_SECRET:-}" ]; then
     text=${text//"$OIDC_CLIENT_SECRET"/[redacted]}
   fi
   printf '%s' "$text"
 }
 
-finish() { # outcome reason message prurl commit files
-  local outcome=$1 reason=$2 message prurl=$4 commit=$5 files=${6:-0}
+finish() { # outcome reason message commit files
+  local outcome=$1 reason=$2 message commit=${4:-} files=${5:-0}
   message=$(redact "$3")
   jq -n --arg schema "joczbox.publish/v1" --arg repo "$REPO" --arg branch "$BRANCH" \
     --arg base "$BASE" --arg outcome "$outcome" --arg reason "$reason" \
-    --arg message "$message" --arg prURL "$prurl" --arg commit "$commit" \
+    --arg message "$message" --arg commit "$commit" \
     --argjson filesChanged "${files:-0}" --arg finishedAt "$(date -u +%FT%TZ)" \
     '{schema:$schema, repo:$repo, branch:$branch, base:$base, outcome:$outcome,
-      reason:$reason, message:$message, prURL:$prURL, commit:$commit,
+      reason:$reason, message:$message, prURL:"", commit:$commit,
       filesChanged:$filesChanged, finishedAt:$finishedAt}' > "$RESULT_PATH"
   # The operator reads the terminated container's message; the file is for
-  # debugging. Never fall back to logs for a result carrying a secret.
+  # debugging.
   cp "$RESULT_PATH" /dev/termination-log 2>/dev/null || true
   cat "$RESULT_PATH"
-  case "$outcome" in
-    succeeded|prepared) exit 0 ;;
-    *) exit 1 ;;
-  esac
+  [ "$outcome" = "prepared" ] && exit 0
+  exit 1
 }
 
-refuse() { finish refused "$1" "$2" "" "" 0; }
+refuse() { finish refused "$1" "$2" "" 0; }
 
-echo "publish: repo=$REPO branch=$BRANCH base=$BASE owner=$OWNER sandbox=$SANDBOX"
+echo "publish: repo=$REPO branch=$BRANCH base=$BASE owner=$OWNER sandbox=$SANDBOX push=$PUSH_SANDBOX"
 
 # --- gateway CLI identity -----------------------------------------------------
-# The CLI needs a gateway metadata record and a token bundle. Both are derived
-# from the operator OIDC Secret; nothing is written to the workspace.
 write_cli_identity() {
   local endpoint dir token_response access expires token_endpoint
   [ -n "${OIDC_CLIENT_ID:-}" ] || return 0
@@ -207,14 +193,13 @@ if [ -f "$repo/.pre-commit-config.yaml" ] && command -v pre-commit >/dev/null 2>
   fi
 fi
 
-# --- provider sandbox: prepare a validated bundle ----------------------------
-if [ -n "$PUSH_SANDBOX" ]; then
-  bundle="$WORK/publish.bundle"
-  envfile="$WORK/publish.env"
-  if ! git -C "$repo" bundle create "$bundle" "$BRANCH" >/dev/null 2>&1; then
-    refuse sanitise-failed "could not create a git bundle for $BRANCH"
-  fi
-  cat > "$envfile" <<EOF
+# --- upload the validated bundle to the provider sandbox ---------------------
+bundle="$WORK/publish.bundle"
+envfile="$WORK/publish.env"
+if ! git -C "$repo" bundle create "$bundle" "$BRANCH" >/dev/null 2>&1; then
+  refuse sanitise-failed "could not create a git bundle for $BRANCH"
+fi
+cat > "$envfile" <<EOF
 REPO=$REPO
 BRANCH=$BRANCH
 BASE=$BASE
@@ -225,54 +210,14 @@ FORGE_API_URL=$FORGE_API_URL
 WORKSPACE=$WORKSPACE
 FILES=$files
 EOF
-  if ! openshell -g "$GATEWAY_NAME" sandbox exec "$PUSH_SANDBOX" -- mkdir -p /sandbox/publish >/dev/null 2>&1; then
-    refuse download-failed "could not prepare /sandbox/publish in $PUSH_SANDBOX"
-  fi
-  if ! openshell -g "$GATEWAY_NAME" sandbox upload "$PUSH_SANDBOX" "$bundle" /sandbox/publish/publish.bundle >/dev/null 2>&1; then
-    refuse download-failed "could not upload the bundle to $PUSH_SANDBOX"
-  fi
-  if ! openshell -g "$GATEWAY_NAME" sandbox upload "$PUSH_SANDBOX" "$envfile" /sandbox/publish/publish.env >/dev/null 2>&1; then
-    refuse download-failed "could not upload the publish environment to $PUSH_SANDBOX"
-  fi
-  echo "publish: uploaded the validated bundle to $PUSH_SANDBOX"
-  finish prepared prepared "validated bundle uploaded to $PUSH_SANDBOX" "" "$commit" "$files"
+if ! openshell -g "$GATEWAY_NAME" sandbox exec "$PUSH_SANDBOX" -- mkdir -p /sandbox/publish >/dev/null 2>&1; then
+  refuse download-failed "could not prepare /sandbox/publish in $PUSH_SANDBOX"
 fi
-
-# --- push --------------------------------------------------------------------
-remote="$FORGE_URL/$OWNER/$REPO.git"
-helper='!f() { echo username=forgejo; echo "password=$PUSH_TOKEN"; }; f'
-if ! git -C "$repo" -c credential.helper="$helper" push "$remote" "$BRANCH:$BRANCH" >"$WORK/push.log" 2>&1; then
-  tail -c 300 "$WORK/push.log" >&2 || true
-  refuse push-rejected "the forge rejected the branch"
+if ! openshell -g "$GATEWAY_NAME" sandbox upload --no-git-ignore "$PUSH_SANDBOX" "$bundle" /sandbox/publish/publish.bundle >/dev/null 2>&1; then
+  refuse download-failed "could not upload the bundle to $PUSH_SANDBOX"
 fi
-
-# --- pull request ------------------------------------------------------------
-# The header lives in a mode-600 curl config, never in argv.
-api_config="$WORK/curl.conf"
-umask 077
-printf 'header = "Authorization: token %s"\n' "$PUSH_TOKEN" > "$api_config"
-umask 022
-
-body=$(jq -n --arg title "Publish $REPO:$BRANCH" \
-  --arg head "$BRANCH" --arg base "$BASE" \
-  --arg body "Published from workspace $WORKSPACE at $commit" \
-  '{title:$title, head:$head, base:$base, body:$body}')
-response=$(curl -sS -K "$api_config" -H 'Content-Type: application/json' \
-  -X POST "$FORGE_API_URL/repos/$OWNER/$REPO/pulls" -d "$body" 2>/dev/null || true)
-pr_url=$(jq -r '.html_url // empty' <<<"$response" 2>/dev/null || true)
-
-if [ -z "$pr_url" ]; then
-  # An existing PR is success: find it by head ref.
-  response=$(curl -sS -K "$api_config" \
-    "$FORGE_API_URL/repos/$OWNER/$REPO/pulls?state=all&limit=50" 2>/dev/null || true)
-  pr_url=$(jq -r --arg head "$BRANCH" \
-    '.[]? | select(.head.ref == $head) | .html_url' <<<"$response" 2>/dev/null | head -n1)
+if ! openshell -g "$GATEWAY_NAME" sandbox upload --no-git-ignore "$PUSH_SANDBOX" "$envfile" /sandbox/publish/publish.env >/dev/null 2>&1; then
+  refuse download-failed "could not upload the publish environment to $PUSH_SANDBOX"
 fi
-rm -f "$api_config"
-
-if [ -z "$pr_url" ]; then
-  refuse pr-create-failed "the branch was pushed but no pull request could be created"
-fi
-
-echo "publish: pushed $(printf '%s' "$commit" | cut -c1-8) and opened $pr_url"
-finish succeeded none "" "$pr_url" "$commit" "$files"
+echo "publish: uploaded the validated bundle to $PUSH_SANDBOX"
+finish prepared prepared "validated bundle uploaded to $PUSH_SANDBOX" "$commit" "$files"
