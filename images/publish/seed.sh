@@ -47,7 +47,9 @@ first_repo=""
 
 # upload LOCAL DEST copies a local tree into the sandbox through the gateway.
 upload() {
-  openshell -g "$GATEWAY_NAME" sandbox upload "$SANDBOX" "$1" "$2"
+  # --no-git-ignore is required: the default upload honours ignore rules and
+  # would omit .git, leaving a checkout that cannot be published.
+  openshell -g "$GATEWAY_NAME" sandbox upload --no-git-ignore "$SANDBOX" "$1" "$2"
 }
 
 # write_cli_identity gives the CLI the gateway record and a token minted from
@@ -101,6 +103,9 @@ finish() {
 }
 
 echo "seed: org=$ORG sandbox=$SANDBOX repos=$(jq 'length' <<<"$REPOS")"
+# The upload CLI copies a directory *into* its destination, so the parent must
+# exist and the repository directory is created by the upload.
+openshell -g "$GATEWAY_NAME" sandbox exec "$SANDBOX" -- mkdir -p "$SRC_ROOT/$ORG" >/dev/null 2>&1 || true
 
 while IFS= read -r repo; do
   revision=$(jq -r --arg n "$repo" '.[]|select(.name==$n)|.revision // ""' <<<"$REPOS")
@@ -131,7 +136,7 @@ while IFS= read -r repo; do
   commit=$(git -C "$clone" rev-parse HEAD)
   default=$(git -C "$clone" symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null | sed 's#^origin/##')
   [ -z "$default" ] && default=$(git -C "$clone" rev-parse --abbrev-ref HEAD)
-  if ! upload "$clone" "$dest"; then
+  if ! upload "$clone" "$(dirname "$dest")"; then
     record "$repo" "$commit" "$default" "Failed" "upload to $dest failed"
     continue
   fi
@@ -161,7 +166,9 @@ openshell -g "$GATEWAY_NAME" sandbox exec "$SANDBOX" -- sh -c "
 " >/dev/null 2>&1 || echo "seed: warning: oczjflow init failed" >&2
 
 # Task context, staged where the agent reads it.
-context="$WORK/context"
+# Name the directory after the workspace: the upload copies it into
+# CONTEXT_ROOT, producing CONTEXT_ROOT/<workspace>.
+context="$WORK/$WORKSPACE"
 mkdir -p "$context"
 if [ -n "$first_repo" ]; then
   while IFS= read -r relative; do
@@ -178,7 +185,7 @@ jq -n --arg org "$ORG" --arg workspace "$WORKSPACE" --arg ref "$CONTEXT_REF" \
   --argjson paths "$CONTEXT_PATHS" \
   '{org:$org, workspace:$workspace, ref:$ref, paths:$paths, branch:"", allowedPaths:[], outputSchema:"joczbox.task/v1"}' \
   > "$context/task.json"
-upload "$context" "$CONTEXT_ROOT/$WORKSPACE" ||
+upload "$context" "$CONTEXT_ROOT" ||
   echo "seed: warning: could not upload context" >&2
 
 finish

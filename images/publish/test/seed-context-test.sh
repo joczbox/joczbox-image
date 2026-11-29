@@ -27,11 +27,15 @@ while [ "${1:-}" != "sandbox" ]; do shift; done
 shift
 case "${1:-}" in
   upload)
-    local_path=$3
-    dest=$4
+    shift
+    [ "${1:-}" = "--no-git-ignore" ] && shift
+    local_path=$2
+    dest=$3
     if [ -d "$local_path" ]; then
-      mkdir -p "$TEST_UPLOAD_ROOT$dest"
-      cp -a "$local_path/." "$TEST_UPLOAD_ROOT$dest/"
+      # The real CLI copies a directory into the destination, keeping its
+      # basename (dest/<basename>).
+      mkdir -p "$TEST_UPLOAD_ROOT$dest/$(basename "$local_path")"
+      cp -a "$local_path/." "$TEST_UPLOAD_ROOT$dest/$(basename "$local_path")/"
     else
       mkdir -p "$(dirname "$TEST_UPLOAD_ROOT$dest")"
       cp -a "$local_path" "$TEST_UPLOAD_ROOT$dest"
