@@ -133,12 +133,16 @@ COPY scripts/k8s-entrypoint.sh /usr/local/bin/k8s-entrypoint.sh
 COPY scripts/k8s-pair.sh /usr/local/bin/k8s-pair
 RUN chmod 0755 /usr/local/bin/k8s-entrypoint.sh /usr/local/bin/k8s-pair
 
+# Example default only. The live build passes the site endpoint with
+# --build-arg DEWEY_EMBEDDING_ENDPOINT=http://<lab-host>:11434.
+ARG DEWEY_EMBEDDING_ENDPOINT=http://10.0.0.20:11434
+
 ENV HOME=/sandbox/home \
     XDG_CONFIG_HOME=/sandbox/home/.config \
     XDG_CACHE_HOME=/sandbox/home/.cache \
     XDG_DATA_HOME=/sandbox/home/.local/share \
     XDG_STATE_HOME=/sandbox/home/.local/state \
-    DEWEY_EMBEDDING_ENDPOINT=http://10.0.0.20:11434 \
+    DEWEY_EMBEDDING_ENDPOINT=${DEWEY_EMBEDDING_ENDPOINT} \
     DEWEY_EMBEDDING_MODEL=hf.co/bartowski/granite-embedding-30m-english-GGUF:Q8_0 \
     PATH=/usr/local/bin:/usr/local/go/bin:/usr/bin:/bin:/usr/local/sbin:/usr/sbin
 

@@ -31,6 +31,39 @@ are the password path.
 `Containerfile.k8s`). The base/UDI Containerfiles remain in the
 `unbound-force/containerfile` repository; this repo owns the sandbox layer.
 
+## Public defaults vs site values
+
+This repository ships **example** values only. Anything site-specific — the
+internal registry, the lab model endpoint, the Forgejo host, the gateway
+domain, the gateway namespace and the sandbox names — is an example that a
+deployment overrides:
+
+| Knob | Example default | Override |
+|---|---|---|
+| Base image for `Containerfile.publish` | `registry.example.com/joczbox/joczbox-image:latest` | `--build-arg BASE_IMAGE=…` |
+| `DEWEY_EMBEDDING_ENDPOINT` | `http://10.0.0.20:11434` | `--build-arg DEWEY_EMBEDDING_ENDPOINT=…` |
+| `OPENCODE_LLM_BASE_URL` | `http://10.0.0.20:8080/v1` | environment at sandbox create |
+| Hosted LLM | `https://llm.example.com/v1` | `HOSTED_LLM_BASE_URL`, `HOSTED_LLM_API_KEY` |
+| Forgejo bases | `https://forgejo.example.com` | `FORGE_URL`, `FORGE_API_URL` |
+| Gateway domain | `gw.example.com` | `BASE_DOMAIN` |
+| Gateway namespace | `openshell-example` | `GATEWAY_NAMESPACE` / the namespace of the sandbox pod |
+| Sandbox name | `sandbox-1` | `SANDBOX_NAME` |
+| Sandbox policy | `scripts/k8s-sandbox-policy.yaml` | provide your own policy file |
+
+Keep the real values in an untracked overlay (for example `.opencode/site/`),
+never in the tree. The shipped policy is an example: applying it to a real
+cluster blocks every endpoint it does not list.
+
+## Credentials
+
+- `deploy/phase1/secrets.example.yaml` contains placeholders only. Create the
+  real Secret with `oc create secret` or from a local copy outside the
+  repository; never commit it.
+- `deploy/phase1/forward.sh` prints `/sandbox/tokens.env`, which holds live
+  credentials. Read the warning in the script before running it.
+- `.opencode/` is a local working directory: the plugins referenced by
+  `opencode.json` live there and are not part of this repository.
+
 ## Build and deploy
 
 ```sh
