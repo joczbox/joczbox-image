@@ -27,8 +27,11 @@ set -uo pipefail
 : "${WORKSPACE:?WORKSPACE is required}"
 : "${GATEWAY_NAME:?GATEWAY_NAME is required}"
 : "${GATEWAY_ENDPOINT:?GATEWAY_ENDPOINT is required}"
-: "${PUSH_TOKEN:?PUSH_TOKEN is required}"
 : "${RESULT_PATH:?RESULT_PATH is required}"
+PUSH_SANDBOX=${PUSH_SANDBOX:-}
+if [ -z "$PUSH_SANDBOX" ]; then
+  : "${PUSH_TOKEN:?PUSH_TOKEN is required when PUSH_SANDBOX is not set}"
+fi
 
 SRC_ROOT=${SRC_ROOT:-/sandbox/src}
 FORGE_URL=${FORGE_URL:-https://forgejo.example.com}
@@ -48,7 +51,9 @@ export GIT_TERMINAL_PROMPT=0 GIT_NO_REPLACE_OBJECTS=1
 # redact removes the credentials from any string before it is written anywhere.
 redact() {
   local text=$1
-  text=${text//"$PUSH_TOKEN"/[redacted]}
+  if [ -n "${PUSH_TOKEN:-}" ]; then
+    text=${text//"$PUSH_TOKEN"/[redacted]}
+  fi
   if [ -n "${OIDC_CLIENT_SECRET:-}" ]; then
     text=${text//"$OIDC_CLIENT_SECRET"/[redacted]}
   fi
@@ -69,8 +74,10 @@ finish() { # outcome reason message prurl commit files
   # debugging. Never fall back to logs for a result carrying a secret.
   cp "$RESULT_PATH" /dev/termination-log 2>/dev/null || true
   cat "$RESULT_PATH"
-  [ "$outcome" = "succeeded" ] && exit 0
-  exit 1
+  case "$outcome" in
+    succeeded|prepared) exit 0 ;;
+    *) exit 1 ;;
+  esac
 }
 
 refuse() { finish refused "$1" "$2" "" "" 0; }
@@ -198,6 +205,37 @@ if [ -f "$repo/.pre-commit-config.yaml" ] && command -v pre-commit >/dev/null 2>
     tail -c 300 "$WORK/pre-commit.log" >&2 || true
     refuse pre-commit-failed "pre-commit failed"
   fi
+fi
+
+# --- provider sandbox: prepare a validated bundle ----------------------------
+if [ -n "$PUSH_SANDBOX" ]; then
+  bundle="$WORK/publish.bundle"
+  envfile="$WORK/publish.env"
+  if ! git -C "$repo" bundle create "$bundle" "$BRANCH" >/dev/null 2>&1; then
+    refuse sanitise-failed "could not create a git bundle for $BRANCH"
+  fi
+  cat > "$envfile" <<EOF
+REPO=$REPO
+BRANCH=$BRANCH
+BASE=$BASE
+OWNER=$OWNER
+ORG=$ORG
+FORGE_URL=$FORGE_URL
+FORGE_API_URL=$FORGE_API_URL
+WORKSPACE=$WORKSPACE
+FILES=$files
+EOF
+  if ! openshell -g "$GATEWAY_NAME" sandbox exec "$PUSH_SANDBOX" -- mkdir -p /sandbox/publish >/dev/null 2>&1; then
+    refuse download-failed "could not prepare /sandbox/publish in $PUSH_SANDBOX"
+  fi
+  if ! openshell -g "$GATEWAY_NAME" sandbox upload "$PUSH_SANDBOX" "$bundle" /sandbox/publish/publish.bundle >/dev/null 2>&1; then
+    refuse download-failed "could not upload the bundle to $PUSH_SANDBOX"
+  fi
+  if ! openshell -g "$GATEWAY_NAME" sandbox upload "$PUSH_SANDBOX" "$envfile" /sandbox/publish/publish.env >/dev/null 2>&1; then
+    refuse download-failed "could not upload the publish environment to $PUSH_SANDBOX"
+  fi
+  echo "publish: uploaded the validated bundle to $PUSH_SANDBOX"
+  finish prepared prepared "validated bundle uploaded to $PUSH_SANDBOX" "" "$commit" "$files"
 fi
 
 # --- push --------------------------------------------------------------------

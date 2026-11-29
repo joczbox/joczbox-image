@@ -43,6 +43,13 @@ case "${1:-}" in
     mkdir -p "$dest/$(basename "$src")"
     cp -a "$TEST_SOURCE_REPO/." "$dest/$(basename "$src")/"
     ;;
+  upload)
+    local_path=$3
+    dest=$4
+    mkdir -p "$(dirname "$TEST_UPLOAD_ROOT$dest")"
+    cp -a "$local_path" "$TEST_UPLOAD_ROOT$dest"
+    ;;
+  exec) : ;;
   *) echo "unexpected openshell command: $*" >&2; exit 9 ;;
 esac
 STUB
@@ -118,5 +125,14 @@ git -C "$secret" commit -qm remove-secret
 run_publish history main task/secret "$secret" token
 [ "$(cat "$work/history/exit")" -ne 0 ]
 jq -e '.outcome == "refused" and .reason == "secret-in-history"' "$work/history/result.json" >/dev/null
+
+# 5. Provider mode prepares a bundle for the push sandbox and exits 0.
+run_publish prepared main task/x "$src" token \
+  PUSH_SANDBOX=pub-test TEST_UPLOAD_ROOT="$work/prepared/upload"
+[ "$(cat "$work/prepared/exit")" -eq 0 ]
+jq -e '.outcome == "prepared" and .reason == "prepared" and .prURL == "" and (.commit|length > 0)' \
+  "$work/prepared/result.json" >/dev/null
+[ -f "$work/prepared/upload/sandbox/publish/publish.bundle" ]
+[ -f "$work/prepared/upload/sandbox/publish/publish.env" ]
 
 echo "publish.sh test: PASS"
