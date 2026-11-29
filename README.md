@@ -48,7 +48,7 @@ deployment overrides:
 | Gateway domain | `gw.example.com` | `BASE_DOMAIN` |
 | Gateway namespace | `openshell-example` | `GATEWAY_NAMESPACE` / the namespace of the sandbox pod |
 | Sandbox name | `sandbox-1` | `SANDBOX_NAME` |
-| Sandbox policy | `scripts/k8s-sandbox-policy.yaml` | provide your own policy file |
+| Sandbox policy | `scripts/k8s-sandbox-policy.yaml` | `SANDBOX_POLICY=<path>` for `create-sandbox.sh` |
 
 Keep the real values in an untracked overlay (for example `.opencode/site/`),
 never in the tree. The shipped policy is an example: applying it to a real

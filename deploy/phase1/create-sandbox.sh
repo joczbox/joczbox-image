@@ -9,9 +9,17 @@ DEFAULT_IMAGE="registry.example.com/${NS}/joczbox-image:latest"
 IMAGE="${SANDBOX_IMAGE:-$(oc get istag -n "$NS" joczbox-image:latest -o jsonpath='{.image.dockerImageReference}' 2>/dev/null || true)}"
 [ -n "$IMAGE" ] || IMAGE="$DEFAULT_IMAGE"
 OS="${OPENSHELL_CLI:-$HOME/.local/bin/openshell}"
+# The shipped policy is an example. Point SANDBOX_POLICY at your real policy
+# rather than editing the tracked file.
+POLICY="${SANDBOX_POLICY:-$ROOT/scripts/k8s-sandbox-policy.yaml}"
 LOG="$ROOT/.opencode/tmp/phase1-sandbox-create.log"
 mkdir -p "$ROOT/.opencode/tmp"
 echo "== image: $IMAGE =="
+echo "== policy: $POLICY =="
+if [ ! -f "$POLICY" ]; then
+  echo "ERROR: policy not found: $POLICY" >&2
+  exit 1
+fi
 
 # Grant image-pull access to every namespace that hosts the sandbox SA.
 bash "$ROOT/deploy/phase1/ensure-image-pull.sh"
@@ -61,7 +69,7 @@ fi
 nohup "$OS" sandbox create \
   --from "$IMAGE" \
   --name "$NAME" \
-  --policy "$ROOT/scripts/k8s-sandbox-policy.yaml" \
+  --policy "$POLICY" \
   ${ENV_ARGS[@]+"${ENV_ARGS[@]}"} \
   -- /usr/local/bin/k8s-entrypoint.sh >"$LOG" 2>&1 &
 echo "sandbox create pid $! (log $LOG)"
