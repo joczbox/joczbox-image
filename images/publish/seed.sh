@@ -109,7 +109,16 @@ while IFS= read -r repo; do
   [ -z "$url" ] && url="$REPO_BASE/$repo.git"
   clone="$WORK/repos/$repo"
   rm -rf "$clone"
-  if ! git clone --quiet "$url" "$clone" >/dev/null 2>&1; then
+  # A private Forgejo repository needs the read-only token as an Authorization
+  # header; Basic auth is not accepted for this token type. A public repository
+  # clones without it.
+  if [ -n "${FORGEJO_TOKEN:-}" ]; then
+    GIT_TERMINAL_PROMPT=0 git -c http.extraheader="Authorization: token $FORGEJO_TOKEN" \
+      clone --quiet "$url" "$clone" >/dev/null 2>&1
+  else
+    GIT_TERMINAL_PROMPT=0 git clone --quiet "$url" "$clone" >/dev/null 2>&1
+  fi
+  if [ ! -d "$clone/.git" ]; then
     record "$repo" "" "" "Failed" "clone $url failed"
     continue
   fi
