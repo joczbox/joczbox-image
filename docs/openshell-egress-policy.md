@@ -106,6 +106,11 @@ an upstream inconsistency worth reporting.
 
 ## Implemented policy
 
+The lab additionally serves an image model on port `8090`; it is part of the
+same `lab_inference` rule, with the same binary allowlist. Without it the
+sandbox gets `000` from the image endpoint exactly as it did for `8080`
+before the rule existed.
+
 `scripts/k8s-sandbox-policy.yaml`:
 
 ```yaml
@@ -117,6 +122,8 @@ network_policies:
         port: 11434   # Ollama embeddings (dewey)
       - host: 10.0.0.20
         port: 8080    # LLM API (opencode)
+      - host: 10.0.0.20
+        port: 8090    # image model
     binaries:
       - path: /usr/local/bin/dewey
       - path: /usr/local/bin/opencode
@@ -125,8 +132,9 @@ network_policies:
 
 `curl` is listed because the entrypoint's Dewey availability probe is a curl
 call; without it the probe always fails and Dewey falls back to keyword mode
-even when embeddings are reachable. The host:port pair remains the minimal
-allowlist from the Phase 1 plan; no broader egress is granted.
+even when embeddings are reachable. The host:port pairs remain the minimal
+allowlist from the Phase 1 plan (embeddings, text LLM, image model); no
+broader egress is granted.
 
 Apply to a live sandbox:
 

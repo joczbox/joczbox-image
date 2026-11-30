@@ -31,6 +31,8 @@ network_policies:
         port: 11434   # Ollama embeddings (dewey)
       - host: 10.0.0.20
         port: 8080    # LLM API (opencode)
+      - host: 10.0.0.20
+        port: 8090    # image model
     binaries:
       - path: /usr/local/bin/dewey
       - path: /usr/local/bin/opencode
