@@ -130,6 +130,11 @@ main() {
     current=$(tr -d '[:space:]' < "$ATTEMPT_FILE" 2>/dev/null || true)
     if [ -n "$current" ] && [ "$current" != "$last" ]; then
       last=$current
+      # A supervisor restart must not repeat an attempt whose result is already
+      # on disk; the operator counts attempts, not runs.
+      if [ -f "$RESULT" ] && [ "$(jq -r '.attempt // 0' "$RESULT" 2>/dev/null)" = "$current" ]; then
+        continue
+      fi
       # The operator writes the token before the payload; give it a beat.
       sleep 1
       run_attempt "$current"

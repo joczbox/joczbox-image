@@ -36,6 +36,7 @@ mkdir -p "$work/bin"
 cat > "$work/bin/opencode" <<'STUB'
 #!/usr/bin/env bash
 printf '%s' "$*" > "$STUB_ARGV"
+printf 'x\n' >> "$STUB_COUNT"
 case "${STUB_MODE:-ok}" in
   ok)      printf 'applied\n' >> main.go; exit 0 ;;
   model)   echo "Error: Model unavailable: bogus/model" >&2; exit 1 ;;
@@ -47,7 +48,7 @@ STUB
 chmod +x "$work/bin/opencode"
 
 run_task() { # mode
-  STUB_MODE="$1" STUB_ARGV="$work/argv" TASK_ONCE=1 \
+  STUB_MODE="$1" STUB_ARGV="$work/argv" STUB_COUNT="$work/count" TASK_ONCE=1 \
     TASK_DIR="$work/task" SRC_ROOT="$work/src" TASK_AGENT="$work/bin/opencode" \
     PATH="$work/bin:$PATH" bash "$runner"
 }
@@ -71,6 +72,17 @@ grep -q -- '--format' "$work/argv" && fail "argv must not request the JSON strea
 # The task agent must run on the hosted (enmaas) provider, never the lab model.
 grep -q -- '--model hosted/' "$work/argv" || fail "argv did not select a hosted model: $(cat "$work/argv")"
 grep -q -- '--model lab/' "$work/argv" && fail "argv selected the lab model: $(cat "$work/argv")"
+
+# 1b. A restart must not repeat an attempt that already has a result.
+runs=$(wc -l < "$work/count")
+run_task ok
+[ "$(wc -l < "$work/count")" = "$runs" ] || fail "the runner re-ran a completed attempt"
+
+# 1c. A new attempt token does re-run, and the result is replaced.
+printf '2\n' > "$work/task/attempt"
+run_task ok
+jq -e '.attempt==2' "$work/task/result.json" >/dev/null || fail "attempt 2 did not replace the result"
+[ "$(wc -l < "$work/count")" -gt "$runs" ] || fail "a new attempt did not run the agent"
 
 # 2. Missing change: refused before the agent runs.
 setup_project add-x
@@ -104,4 +116,4 @@ rm -f "$work/task/payload.json" "$work/task/result.json"
 run_task ok
 [ ! -f "$work/task/result.json" ] || fail "a run without a payload must not write a result"
 
-echo "k8s-task-run test: PASS (ok, missing-change, model-unavailable, redaction, timeout, no-payload)"
+echo "k8s-task-run test: PASS (ok, restart-noop, new-attempt, missing-change, model-unavailable, redaction, timeout, no-payload)"

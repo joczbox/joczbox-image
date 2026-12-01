@@ -293,14 +293,15 @@ printf 'OPENCODE_URL=http://127.0.0.1:%s/\n' "$OPENCODE_PORT" >>"$TOKENS"
 echo "== sandbox tokens =="
 cat "$TOKENS"
 
-# Task mode: the operator places a payload and an attempt token; the runner
-# applies the change and writes a result. It runs beside the services because
-# the operator never execs into the sandbox.
-if [ -f /sandbox/task/payload.json ]; then
-  /usr/local/bin/k8s-task-run > /sandbox/task.log 2>&1 &
-  printf 'TASK_RUNNER=started\n' >>"$TOKENS"
-fi
+# Task mode: the operator places a payload and an attempt token after the
+# sandbox is up, so the runner starts unconditionally and waits for work. It
+# runs beside the services because the operator never execs into the sandbox;
+# a sandbox that is never given a payload simply sleeps.
+mkdir -p /sandbox/task
+/usr/local/bin/k8s-task-run > /sandbox/task.log 2>&1 &
+TASK_PID=$!
+printf 'TASK_RUNNER=started pid=%s\n' "$TASK_PID" >>"$TOKENS"
 
-cleanup() { kill "$OPID" 2>/dev/null || true; [ -n "${SERVICE_PID:-}" ] && kill "$SERVICE_PID" 2>/dev/null || true; [ -n "${DEWEY_PID:-}" ] && kill "$DEWEY_PID" 2>/dev/null || true; "${ZJ[@]}" web --stop >/dev/null 2>&1 || true; }
+cleanup() { kill "$OPID" 2>/dev/null || true; [ -n "${TASK_PID:-}" ] && kill "$TASK_PID" 2>/dev/null || true; [ -n "${SERVICE_PID:-}" ] && kill "$SERVICE_PID" 2>/dev/null || true; [ -n "${DEWEY_PID:-}" ] && kill "$DEWEY_PID" 2>/dev/null || true; "${ZJ[@]}" web --stop >/dev/null 2>&1 || true; }
 trap cleanup EXIT INT TERM
 wait "$OPID"
