@@ -18,6 +18,8 @@ if [ -f "$ROOT/.opencode/site/site.env" ]; then
   # shellcheck disable=SC1091
   . "$ROOT/.opencode/site/site.env"
   echo "== site overlay: loaded .opencode/site/site.env =="
+else
+  echo "WARNING: no .opencode/site/site.env; the image will carry the public example endpoints" >&2
 fi
 
 oc apply -f "$ROOT/deploy/phase1/namespace.yaml"
@@ -34,11 +36,17 @@ tar -C "$ROOT" --exclude=.git --exclude=.opencode --exclude=.uf -cf - . | tar -x
 rewrite_arg() { # name value
   local name=$1 value=$2
   [ -n "$value" ] || return 0
+  # Fail loudly: a rename in the Containerfile must not silently leave the
+  # example default in place (this bit us once already).
+  if ! grep -q "^ARG ${name}=" "$STAGE/Containerfile.k8s"; then
+    echo "ERROR: ARG ${name} is not declared in Containerfile.k8s" >&2
+    exit 1
+  fi
   sed -i "s|^ARG ${name}=.*|ARG ${name}=${value}|" "$STAGE/Containerfile.k8s"
   echo "  ${name}=${value}"
 }
-rewrite_arg DEWEY_EMBEDDING_ENDPOINT "${DEWEY_EMBEDDING_ENDPOINT:-}"
-rewrite_arg OPENCODE_LLM_BASE_URL "${OPENCODE_LLM_BASE_URL:-}"
+rewrite_arg SITE_DEWEY_EMBEDDING_ENDPOINT "${DEWEY_EMBEDDING_ENDPOINT:-}"
+rewrite_arg SITE_OPENCODE_LLM_BASE_URL "${OPENCODE_LLM_BASE_URL:-}"
 
 if [ -e "$STAGE/.opencode" ] || [ -e "$STAGE/.git" ]; then
   echo 'ERROR: local-only paths leaked into the build context' >&2
