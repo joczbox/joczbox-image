@@ -288,6 +288,14 @@ printf 'OPENCODE_URL=http://127.0.0.1:%s/\n' "$OPENCODE_PORT" >>"$TOKENS"
 echo "== sandbox tokens =="
 cat "$TOKENS"
 
+# Task mode: the operator places a payload and an attempt token; the runner
+# applies the change and writes a result. It runs beside the services because
+# the operator never execs into the sandbox.
+if [ -f /sandbox/task/payload.json ]; then
+  /usr/local/bin/k8s-task-run > /sandbox/task.log 2>&1 &
+  printf 'TASK_RUNNER=started\n' >>"$TOKENS"
+fi
+
 cleanup() { kill "$OPID" 2>/dev/null || true; [ -n "${SERVICE_PID:-}" ] && kill "$SERVICE_PID" 2>/dev/null || true; [ -n "${DEWEY_PID:-}" ] && kill "$DEWEY_PID" 2>/dev/null || true; "${ZJ[@]}" web --stop >/dev/null 2>&1 || true; }
 trap cleanup EXIT INT TERM
 wait "$OPID"

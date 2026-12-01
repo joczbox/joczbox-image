@@ -134,7 +134,8 @@ RUN set -eux; \
 
 COPY scripts/k8s-entrypoint.sh /usr/local/bin/k8s-entrypoint.sh
 COPY scripts/k8s-pair.sh /usr/local/bin/k8s-pair
-RUN chmod 0755 /usr/local/bin/k8s-entrypoint.sh /usr/local/bin/k8s-pair
+COPY scripts/k8s-task-run.sh /usr/local/bin/k8s-task-run
+RUN chmod 0755 /usr/local/bin/k8s-entrypoint.sh /usr/local/bin/k8s-pair /usr/local/bin/k8s-task-run
 
 # Example defaults only. A site build rewrites these ARGs (see
 # deploy/phase1/build.sh), because the examples are unreachable in a real

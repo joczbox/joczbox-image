@@ -1,0 +1,95 @@
+#!/usr/bin/env bash
+# Contract test for scripts/k8s-task-run.sh: payload intake, argv, reset, commit
+# and result reporting, with a stub agent on PATH.
+set -euo pipefail
+
+here=$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)
+runner="$here/scripts/k8s-task-run.sh"
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+
+fail() { echo "FAIL: $*" >&2; exit 1; }
+
+# setup_project creates a repository with the change directory on its branch.
+setup_project() {
+  local change=${1:-add-x}
+  rm -rf "$work/src" "$work/task"
+  mkdir -p "$work/src/forge.example.com/org/repo/openspec/changes/$change"
+  git -C "$work/src/forge.example.com/org/repo" init -q -b main
+  git -C "$work/src/forge.example.com/org/repo" config user.email test@example.com
+  git -C "$work/src/forge.example.com/org/repo" config user.name test
+  printf 'package main\n' > "$work/src/forge.example.com/org/repo/main.go"
+  printf '## proposal\n' > "$work/src/forge.example.com/org/repo/openspec/changes/$change/proposal.md"
+  git -C "$work/src/forge.example.com/org/repo" add .
+  git -C "$work/src/forge.example.com/org/repo" commit -qm init
+  git -C "$work/src/forge.example.com/org/repo" checkout -q -b "opsx/$change"
+  mkdir -p "$work/task"
+  jq -n --arg change "$change" '{schema:"joczbox.task/v1", repo:"repo", change:$change,
+    branch:("opsx/"+$change), attempt:1, timeoutSeconds:600,
+    payloadHash:"sha256:0000000000000000000000000000000000000000000000000000000000000000"}' \
+    > "$work/task/payload.json"
+  printf '1\n' > "$work/task/attempt"
+}
+
+# stub_agent installs an agent that records its argv and behaves per STUB_MODE.
+mkdir -p "$work/bin"
+cat > "$work/bin/opencode" <<'STUB'
+#!/usr/bin/env bash
+printf '%s' "$*" > "$STUB_ARGV"
+case "${STUB_MODE:-ok}" in
+  ok)      printf 'applied\n' >> main.go; exit 0 ;;
+  model)   echo "Error: Model unavailable: bogus/model" >&2; exit 1 ;;
+  timeout) exit 124 ;;
+  *)       echo "boom" >&2; exit 1 ;;
+esac
+STUB
+chmod +x "$work/bin/opencode"
+
+run_task() { # mode
+  STUB_MODE="$1" STUB_ARGV="$work/argv" TASK_ONCE=1 \
+    TASK_DIR="$work/task" SRC_ROOT="$work/src" TASK_AGENT="$work/bin/opencode" \
+    PATH="$work/bin:$PATH" bash "$runner"
+}
+
+# 1. Happy path: the agent runs, the tree is committed, the result reports it.
+setup_project
+printf 'stale\n' > "$work/src/forge.example.com/org/repo/untracked.txt"
+run_task ok
+[ -f "$work/task/result.json" ] || fail "no result written"
+jq -e '.schema=="joczbox.task-result/v1" and .attempt==1 and .exitCode==0 and .timedOut==false and .failureKind=="none"' \
+  "$work/task/result.json" >/dev/null || fail "unexpected result: $(cat "$work/task/result.json")"
+commit=$(jq -r '.commit' "$work/task/result.json")
+[ -n "$commit" ] || fail "no commit recorded"
+git -C "$work/src/forge.example.com/org/repo" cat-file -e "$commit" 2>/dev/null || fail "recorded commit does not exist"
+[ ! -f "$work/src/forge.example.com/org/repo/untracked.txt" ] || fail "the attempt did not reset the work tree"
+case "$(cat "$work/argv")" in
+  run\ *) : ;;
+  *) fail "argv did not start with run: $(cat "$work/argv")" ;;
+esac
+grep -q -- '--format' "$work/argv" && fail "argv must not request the JSON stream"
+
+# 2. Missing change: refused before the agent runs.
+setup_project add-x
+rm -rf "$work/src/forge.example.com/org/repo/openspec/changes/add-x"
+run_task ok
+jq -e '.failureKind=="missing-change"' "$work/task/result.json" >/dev/null \
+  || fail "expected missing-change: $(cat "$work/task/result.json")"
+
+# 3. Unavailable model is classified.
+setup_project
+run_task model
+jq -e '.failureKind=="model-unavailable" and .exitCode==1' "$work/task/result.json" >/dev/null \
+  || fail "expected model-unavailable: $(cat "$work/task/result.json")"
+
+# 4. A timeout is reported as timedOut with no commit.
+setup_project
+run_task timeout
+jq -e '.timedOut==true and .exitCode==124 and (.commit|length)==0' "$work/task/result.json" >/dev/null \
+  || fail "expected a timeout result: $(cat "$work/task/result.json")"
+
+# 5. No result when there is no payload at all.
+rm -f "$work/task/payload.json" "$work/task/result.json"
+run_task ok
+[ ! -f "$work/task/result.json" ] || fail "a run without a payload must not write a result"
+
+echo "k8s-task-run test: PASS (ok, missing-change, model-unavailable, timeout, no-payload)"

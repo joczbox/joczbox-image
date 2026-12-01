@@ -1,0 +1,119 @@
+#!/usr/bin/env bash
+# Run the task payload's OpenSpec change in this sandbox and report the result.
+#
+# Contract (see the operator's specs/004-task-mode-workspaces/contracts/):
+#   $TASK_DIR/attempt      decimal attempt number, written before the payload
+#   $TASK_DIR/payload.json joczbox.task/v1
+#   $TASK_DIR/result.json  joczbox.task-result/v1, written atomically
+#
+# One sandbox spans every attempt: a changed attempt token resets the checkout
+# and runs the agent again. The operator never execs into the sandbox.
+set -uo pipefail
+
+TASK_DIR="${TASK_DIR:-/sandbox/task}"
+SRC_ROOT="${SRC_ROOT:-/sandbox/src}"
+PAYLOAD="$TASK_DIR/payload.json"
+RESULT="$TASK_DIR/result.json"
+ATTEMPT_FILE="$TASK_DIR/attempt"
+# TASK_ONCE=1 runs a single attempt and exits (used by the contract test).
+TASK_ONCE="${TASK_ONCE:-0}"
+TASK_POLL_SECONDS="${TASK_POLL_SECONDS:-5}"
+TASK_AGENT="${TASK_AGENT:-opencode}"
+
+# write_result attempt exit timedout kind commit tail
+write_result() {
+  local attempt=$1 exit_code=$2 timed_out=$3 kind=$4 commit=$5 tail=$6
+  jq -n --arg schema "joczbox.task-result/v1" \
+    --argjson attempt "$attempt" --argjson exitCode "$exit_code" \
+    --argjson timedOut "$timed_out" --arg failureKind "$kind" \
+    --arg commit "$commit" --arg outputTail "$tail" \
+    '{schema:$schema, attempt:$attempt, exitCode:$exitCode, timedOut:$timedOut,
+      failureKind:$failureKind, commit:$commit, outputTail:$outputTail,
+      finishedAt:(now | strftime("%Y-%m-%dT%H:%M:%SZ"))}' \
+    > "$RESULT.tmp" && mv "$RESULT.tmp" "$RESULT"
+}
+
+# find_checkout locates the seeded repository by name.
+find_checkout() {
+  local repo=$1
+  find "$SRC_ROOT" -maxdepth 5 -type d -name "$repo" 2>/dev/null | head -n1
+}
+
+# run_attempt applies one attempt.
+run_attempt() {
+  local attempt=$1 repo change branch budget project rc out tail kind commit timed_out=false
+
+  repo=$(jq -r '.repo // empty' "$PAYLOAD" 2>/dev/null)
+  change=$(jq -r '.change // empty' "$PAYLOAD" 2>/dev/null)
+  branch=$(jq -r '.branch // empty' "$PAYLOAD" 2>/dev/null)
+  budget=$(jq -r '.timeoutSeconds // 1800' "$PAYLOAD" 2>/dev/null)
+
+  project=$(find_checkout "$repo")
+  if [ -z "$project" ]; then
+    write_result "$attempt" 1 false agent "" "no checkout for repository $repo"
+    return
+  fi
+  if [ ! -d "$project/openspec/changes/$change" ]; then
+    write_result "$attempt" 1 false missing-change "" \
+      "openspec/changes/$change is not present in the checkout"
+    return
+  fi
+
+  # Every attempt starts from the branch head: a retry must not inherit a
+  # half-finished tree.
+  git -C "$project" checkout -q -B "$branch" >/dev/null 2>&1 || true
+  git -C "$project" reset -q --hard >/dev/null 2>&1 || true
+  git -C "$project" clean -qfd >/dev/null 2>&1 || true
+
+  out=$(cd "$project" && timeout "$budget" "$TASK_AGENT" run \
+    "Apply the OpenSpec change '$change'. Read openspec/changes/$change/ and implement it. Do not create branches, commits or pushes." 2>&1)
+  rc=$?
+
+  tail=$(printf '%s' "$out" | tail -c 1024 | tr -d '\000')
+
+  if [ "$rc" -eq 124 ]; then
+    timed_out=true
+    kind=agent
+  elif [ "$rc" -ne 0 ]; then
+    case "$out" in
+      *"Model unavailable"*) kind=model-unavailable ;;
+      *) kind=agent ;;
+    esac
+  else
+    kind=none
+  fi
+
+  commit=""
+  if [ "$rc" -eq 0 ] && [ -n "$(git -C "$project" status --porcelain 2>/dev/null)" ]; then
+    git -C "$project" add -A >/dev/null 2>&1 || true
+    git -C "$project" -c user.name="joczbox task" -c user.email="task@example.com" \
+      commit -qm "task($change): apply $change" >/dev/null 2>&1 || true
+    commit=$(git -C "$project" rev-parse HEAD 2>/dev/null || echo "")
+  fi
+
+  write_result "$attempt" "$rc" "$timed_out" "$kind" "$commit" "$tail"
+}
+
+main() {
+  local last="" current
+  while true; do
+    # No payload yet: nothing to do. A task sandbox waits for the operator.
+    if [ ! -f "$PAYLOAD" ]; then
+      [ "$TASK_ONCE" = "1" ] && return 0
+      sleep "$TASK_POLL_SECONDS"
+      continue
+    fi
+    current=$(tr -d '[:space:]' < "$ATTEMPT_FILE" 2>/dev/null || true)
+    if [ -n "$current" ] && [ "$current" != "$last" ]; then
+      last=$current
+      # The operator writes the token before the payload; give it a beat.
+      sleep 1
+      run_attempt "$current"
+      [ "$TASK_ONCE" = "1" ] && return 0
+    fi
+    [ "$TASK_ONCE" = "1" ] && return 0
+    sleep "$TASK_POLL_SECONDS"
+  done
+}
+
+main
