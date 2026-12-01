@@ -10,9 +10,10 @@ SESSION="${ZELLIJ_SESSION:-uf-sandbox}"
 ZELLIJ_PORT="${ZELLIJ_WEB_PORT:-8082}"
 # TERM for every pane. Zellij forces xterm for CLI panes and the web client
 # yields "dumb", so the value is set through the config `env` block (the only
-# thing that overrides it). Override per sandbox with
-# --env ZELLIJ_PANE_TERM=xterm-256color.
-ZELLIJ_PANE_TERM="${ZELLIJ_PANE_TERM:-vt100}"
+# thing that overrides it). The web client renders with xterm.js, so use the
+# 256-colour xterm entry; `vt100` costs colour and `xterm` caps at 8.
+# Override per sandbox with --env ZELLIJ_PANE_TERM=vt100.
+ZELLIJ_PANE_TERM="${ZELLIJ_PANE_TERM:-xterm-256color}"
 OPENCODE_PORT="${OPENCODE_PORT:-4096}"
 OPENCODE_SERVICE_PORT="${OPENCODE_SERVICE_PORT:-15000}"
 TOKENS=/sandbox/tokens.env

@@ -49,7 +49,7 @@ deployment overrides:
 | Gateway namespace | `openshell-example` | `GATEWAY_NAMESPACE` / the namespace of the sandbox pod |
 | Sandbox name | `sandbox-1` | `SANDBOX_NAME` |
 | Sandbox policy | `scripts/k8s-sandbox-policy.yaml` | `SANDBOX_POLICY=<path>` for `create-sandbox.sh` |
-| Zellij pane `TERM` | `vt100` | `--env ZELLIJ_PANE_TERM=…` at sandbox create |
+| Zellij pane `TERM` | `xterm-256color` | `--env ZELLIJ_PANE_TERM=vt100` at sandbox create |
 | Dewey index on start | `1` | `--env DEWEY_INDEX_ON_START=0` for a very large vault |
 
 Keep the real values in an untracked overlay (for example `.opencode/site/`),
@@ -97,10 +97,12 @@ zellij action rename-session forgejo.example.com:org
 oczjflow tabs forgejo.example.com/org
 ```
 
-Pane `TERM` defaults to `vt100` and is set through the zellij config `env`
-block, because zellij overrides the process environment (CLI panes get `xterm`,
-web-client panes get `dumb`). Override it per sandbox with
-`--env ZELLIJ_PANE_TERM=xterm-256color`.
+Pane `TERM` defaults to `xterm-256color` and is set through the zellij config
+`env` block, because zellij overrides the process environment (CLI panes get
+`xterm`, web-client panes get `dumb`). The web client renders with xterm.js, so
+the 256-colour entry gives correct colour and cursor behaviour; `vt100` works
+but is monochrome and `xterm` caps at 8 colours. Override it per sandbox with
+`--env ZELLIJ_PANE_TERM=vt100`.
 
 `ZELLIJ_PRELOAD_SESSION=1` opts back into a CLI-created session; that is only
 useful with a terminal client, not the web UI.
