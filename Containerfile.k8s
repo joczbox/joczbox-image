@@ -16,8 +16,11 @@
 # The toolchain lives in /usr/local/bin so the sandbox policy does not need
 # /home/dev. UF tool versions come from the pinned base image; zellij and
 # OpenCode are pinned below. Refresh the base pin with:
-#   skopeo inspect docker://quay.io/unbound-force/opencode-dev:latest | jq -r .Digest
-ARG BASE_IMAGE=quay.io/unbound-force/opencode-dev@sha256:00de79338304e8f467ae096da376e0441942f14c77d07be0cae37e66e7632cd1
+#   curl -s 'https://quay.io/api/v1/repository/unbound-force/opencode-dev/tag/?onlyActiveTags=true' \
+#     | jq -r '.tags[0].manifest_digest'
+# Upstream rebuilds :latest and prunes the old manifest, so this pin has to be
+# refreshed whenever the build reports "manifest unknown".
+ARG BASE_IMAGE=quay.io/unbound-force/opencode-dev@sha256:82f7ab645dd2a813cc56b056eea517e14fc26843d8da25a096af3731b8a17540
 FROM ${BASE_IMAGE}
 # Re-declare the global ARG so it is visible inside the build stage (used in
 # /etc/uf-tool-versions.txt).
