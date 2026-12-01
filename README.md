@@ -50,6 +50,7 @@ deployment overrides:
 | Sandbox name | `sandbox-1` | `SANDBOX_NAME` |
 | Sandbox policy | `scripts/k8s-sandbox-policy.yaml` | `SANDBOX_POLICY=<path>` for `create-sandbox.sh` |
 | Zellij pane `TERM` | `vt100` | `--env ZELLIJ_PANE_TERM=…` at sandbox create |
+| Dewey index on start | `1` | `--env DEWEY_INDEX_ON_START=0` for a very large vault |
 
 Keep the real values in an untracked overlay (for example `.opencode/site/`),
 never in the tree. The shipped policy is an example: applying it to a real
