@@ -149,6 +149,8 @@ ENV HOME=/sandbox/home \
     XDG_STATE_HOME=/sandbox/home/.local/state \
     DEWEY_EMBEDDING_ENDPOINT=${DEWEY_EMBEDDING_ENDPOINT} \
     OPENCODE_LLM_BASE_URL=${OPENCODE_LLM_BASE_URL} \
+    DEWEY_EMBEDDING_ENDPOINT_SITE=${DEWEY_EMBEDDING_ENDPOINT} \
+    OPENCODE_LLM_BASE_URL_SITE=${OPENCODE_LLM_BASE_URL} \
     DEWEY_EMBEDDING_MODEL=hf.co/bartowski/granite-embedding-30m-english-GGUF:Q8_0 \
     PATH=/usr/local/bin:/usr/local/go/bin:/usr/bin:/bin:/usr/local/sbin:/usr/sbin
 

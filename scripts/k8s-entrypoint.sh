@@ -85,7 +85,10 @@ EOF
 # OpenCode config: Dewey MCP (in-container) + the lab LLM.
 # The lab endpoint is OpenAI-compatible (/v1/chat/completions); the model list
 # is served at /v1/models. Override with OPENCODE_LLM_BASE_URL/MODEL/API_KEY.
-OPENCODE_LLM_BASE_URL="${OPENCODE_LLM_BASE_URL:-http://10.0.0.20:8080/v1}"
+# The sandbox runtime overwrites some endpoint variables (it sets
+# DEWEY_EMBEDDING_ENDPOINT=host.containers.internal on this driver), so the
+# image also carries *_SITE copies that the runtime does not touch.
+OPENCODE_LLM_BASE_URL="${OPENCODE_LLM_BASE_URL_SITE:-${OPENCODE_LLM_BASE_URL:-http://10.0.0.20:8080/v1}}"
 OPENCODE_LLM_MODEL="${OPENCODE_LLM_MODEL:-ISTA-DASLab/Qwen3.8-27B-GSQ-RCO-GGUF:IQ3_S}"
 OPENCODE_LLM_API_KEY="${OPENCODE_LLM_API_KEY:-local}"
 cat >"$XDG_CONFIG_HOME/opencode/opencode.json" <<EOF
@@ -194,7 +197,7 @@ if command -v dewey >/dev/null 2>&1; then
   DEWEY_ARGS=(serve --vault "$DEWEY_VAULT" --http 127.0.0.1:3333)
   DEWEY_MODE=embeddings
   DEWEY_MODEL="${DEWEY_EMBEDDING_MODEL:-granite-embedding:30m}"
-  DEWEY_ENDPOINT="${DEWEY_EMBEDDING_ENDPOINT:-http://10.0.0.20:11434}"
+  DEWEY_ENDPOINT="${DEWEY_EMBEDDING_ENDPOINT_SITE:-${DEWEY_EMBEDDING_ENDPOINT:-http://10.0.0.20:11434}}"
   export DEWEY_EMBEDDING_MODEL="$DEWEY_MODEL"
   export DEWEY_EMBEDDING_ENDPOINT="$DEWEY_ENDPOINT"
   # Probe with retries: the sandbox network brokered path is not ready in the
@@ -227,18 +230,16 @@ CONF
     fi
   fi
 
+  # Build the index before the server opens the store: one SQLite writer at a
+  # time. Incremental, so a restart only indexes what changed. Set
+  # DEWEY_INDEX_ON_START=0 for a very large vault.
+  if [ "$DEWEY_MODE" = embeddings ] && [ "${DEWEY_INDEX_ON_START:-1}" = "1" ]; then
+    timeout "${DEWEY_INDEX_TIMEOUT:-180}" dewey index --vault "$DEWEY_VAULT" \
+      >>/sandbox/dewey.log 2>&1 || true
+  fi
+
   dewey "${DEWEY_ARGS[@]}" > /sandbox/dewey.log 2>&1 &
   DEWEY_PID=$!
-
-  # Build the index in the background so the first semantic search has
-  # embeddings to rank. Incremental: unchanged sources are skipped on restart.
-  # Set DEWEY_INDEX_ON_START=0 to skip (e.g. a very large vault).
-  if [ "$DEWEY_MODE" = embeddings ] && [ "${DEWEY_INDEX_ON_START:-1}" = "1" ]; then
-    (
-      sleep 2
-      dewey index --vault "$DEWEY_VAULT" >>/sandbox/dewey.log 2>&1 || true
-    ) &
-  fi
 
   printf 'DEWEY_URL=http://127.0.0.1:3333/mcp/\n' >>"$TOKENS"
   printf 'DEWEY_MODE=%s\n' "$DEWEY_MODE" >>"$TOKENS"
