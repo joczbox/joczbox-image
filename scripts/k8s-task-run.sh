@@ -19,6 +19,10 @@ ATTEMPT_FILE="$TASK_DIR/attempt"
 TASK_ONCE="${TASK_ONCE:-0}"
 TASK_POLL_SECONDS="${TASK_POLL_SECONDS:-5}"
 TASK_AGENT="${TASK_AGENT:-opencode}"
+# The task agent runs on the hosted (enmaas) provider, never the lab model: the
+# lab endpoint is shared and a queued run looks like a timeout. Override per
+# workspace with TASK_MODEL when a different hosted model is wanted.
+TASK_MODEL="${TASK_MODEL:-hosted/rits/zai-org/glm-5-3}"
 
 # write_result attempt exit timedout kind commit tail
 write_result() {
@@ -85,6 +89,7 @@ run_attempt() {
   git -C "$project" clean -qfd >/dev/null 2>&1 || true
 
   out=$(cd "$project" && timeout "$budget" "$TASK_AGENT" run \
+    --model "$TASK_MODEL" \
     "Apply the OpenSpec change '$change'. Read openspec/changes/$change/ and implement it. Do not create branches, commits or pushes." 2>&1)
   rc=$?
 

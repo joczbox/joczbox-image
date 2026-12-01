@@ -16,6 +16,11 @@ ZELLIJ_PORT="${ZELLIJ_WEB_PORT:-8082}"
 ZELLIJ_PANE_TERM="${ZELLIJ_PANE_TERM:-xterm-256color}"
 OPENCODE_PORT="${OPENCODE_PORT:-4096}"
 OPENCODE_SERVICE_PORT="${OPENCODE_SERVICE_PORT:-15000}"
+# The hosted (enmaas) provider. A site build sets HOSTED_LLM_BASE_URL_SITE from
+# the ARG; a sandbox may override it with a plain HOSTED_LLM_BASE_URL env. The
+# fallback is the public example and is unreachable on purpose: a site build is
+# required for the hosted provider to work.
+HOSTED_LLM_BASE_URL="${HOSTED_LLM_BASE_URL_SITE:-${HOSTED_LLM_BASE_URL:-https://llm.example.com/v1}}"
 TOKENS=/sandbox/tokens.env
 : >"$TOKENS"
 
@@ -120,9 +125,9 @@ cat >"$XDG_CONFIG_HOME/opencode/opencode.json" <<EOF
       "npm": "@ai-sdk/openai-compatible",
       "name": "Hosted LLM",
       "options": {
-        "baseURL": "https://llm.example.com/v1",
+        "baseURL": "$HOSTED_LLM_BASE_URL",
         "timeout": 7200000,
-        "apiKey": "{env:HOSTED_LLM_API_KEY}"
+        "apiKey": "{env:ENMAAS_API_KEY}"
       },
       "models": {
         "rits/zai-org/glm-5-3": {

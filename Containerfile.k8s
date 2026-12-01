@@ -146,6 +146,7 @@ RUN chmod 0755 /usr/local/bin/k8s-entrypoint.sh /usr/local/bin/k8s-pair /usr/loc
 # cannot be used here either, see deploy/phase1/build.sh).
 ARG SITE_DEWEY_EMBEDDING_ENDPOINT=http://10.0.0.20:11434
 ARG SITE_OPENCODE_LLM_BASE_URL=http://10.0.0.20:8080/v1
+ARG SITE_HOSTED_LLM_BASE_URL=https://llm.example.com/v1
 
 ENV HOME=/sandbox/home \
     XDG_CONFIG_HOME=/sandbox/home/.config \
@@ -156,6 +157,8 @@ ENV HOME=/sandbox/home \
     OPENCODE_LLM_BASE_URL=${SITE_OPENCODE_LLM_BASE_URL} \
     DEWEY_EMBEDDING_ENDPOINT_SITE=${SITE_DEWEY_EMBEDDING_ENDPOINT} \
     OPENCODE_LLM_BASE_URL_SITE=${SITE_OPENCODE_LLM_BASE_URL} \
+    HOSTED_LLM_BASE_URL=${SITE_HOSTED_LLM_BASE_URL} \
+    HOSTED_LLM_BASE_URL_SITE=${SITE_HOSTED_LLM_BASE_URL} \
     DEWEY_EMBEDDING_MODEL=hf.co/bartowski/granite-embedding-30m-english-GGUF:Q8_0 \
     PATH=/usr/local/bin:/usr/local/go/bin:/usr/bin:/bin:/usr/local/sbin:/usr/sbin
 

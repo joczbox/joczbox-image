@@ -47,6 +47,7 @@ rewrite_arg() { # name value
 }
 rewrite_arg SITE_DEWEY_EMBEDDING_ENDPOINT "${DEWEY_EMBEDDING_ENDPOINT:-}"
 rewrite_arg SITE_OPENCODE_LLM_BASE_URL "${OPENCODE_LLM_BASE_URL:-}"
+rewrite_arg SITE_HOSTED_LLM_BASE_URL "${HOSTED_LLM_BASE_URL:-}"
 
 if [ -e "$STAGE/.opencode" ] || [ -e "$STAGE/.git" ]; then
   echo 'ERROR: local-only paths leaked into the build context' >&2
