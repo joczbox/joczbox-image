@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
 # Test push.sh without a cluster: a bundle is pushed to a local bare repository
-# and a stub curl answers the Forgejo PR API. It pins the bundle checkout (the
-# clone exposes the branch as refs/remotes/origin/<branch>, not HEAD) and the
-# result JSON.
+# and a stub curl answers the Forgejo API.
+#
+# Covers:
+#   1. success: the branch is pushed and a PR URL is recorded
+#   2. pull requests disabled: refused before any push, naming the setting
+#   3. PR creation failure: the result carries the forge's status and message
 set -euo pipefail
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
@@ -22,10 +25,7 @@ printf 'change\n' >> "$src/README.md"
 git -C "$src" add .
 git -C "$src" commit -qm change
 git -C "$src" checkout -q main
-
 git -C "$src" bundle create "$work/publish.bundle" task/x >/dev/null 2>&1
-mkdir -p "$work/forge/owner"
-git clone -q --bare "$src" "$work/forge/owner/repo.git"
 
 cat > "$work/publish.env" <<EOF
 REPO=repo
@@ -42,29 +42,63 @@ EOF
 mkdir -p "$work/bin"
 cat > "$work/bin/curl" <<'STUB'
 #!/usr/bin/env bash
-printf '%s\n' '{"html_url":"https://forgejo.example/owner/repo/pulls/1"}'
+# Emit a body followed by the status code: push.sh calls curl with
+# -w '\n%{http_code}' and splits the last line off as the status.
+mode=${STUB_MODE:-ok}
+args="$*"
+case "$mode" in
+  no-pulls)
+    printf '%s\n%s\n' '{"full_name":"owner/repo","has_pull_requests":false}' 200 ;;
+  pr-404)
+    case "$args" in
+      *"/pulls"*) printf '%s\n%s\n' '{"message":"The target couldn'"'"'t be found."}' 404 ;;
+      *)          printf '%s\n%s\n' '{"has_pull_requests":true}' 200 ;;
+    esac ;;
+  *)
+    printf '%s\n%s\n' '{"html_url":"https://forgejo.example/owner/repo/pulls/1","has_pull_requests":true}' 200 ;;
+esac
 STUB
 chmod +x "$work/bin/curl"
 
-set +e
-env PATH="$work/bin:$PATH" \
-  ENV_FILE="$work/publish.env" WORK_DIR="$work" \
-  FORGEJO_TOKEN=placeholder-token \
-  bash "$here/push.sh" > "$work/result.json" 2>"$work/err.log"
-rc=$?
-set -e
-if [ "$rc" -ne 0 ]; then
-  echo "push.sh exited $rc:" >&2; cat "$work/err.log" >&2; exit 1
-fi
-if ! jq -e '.schema == "joczbox.publish/v1" and .outcome == "succeeded" and .reason == "none" and (.prURL|length > 0)' \
-  "$work/result.json" >/dev/null; then
-  echo "unexpected result:" >&2; cat "$work/result.json" >&2; cat "$work/push.log" >&2 || true; exit 1
-fi
-if ! git --git-dir "$work/forge/owner/repo.git" rev-parse --verify -q refs/heads/task/x >/dev/null; then
-  echo "the branch was not pushed" >&2; exit 1
-fi
-if grep -q 'placeholder-token' "$work/result.json"; then
-  echo "the credential leaked into the result" >&2; exit 1
+run_case() { # mode outfile
+  local mode=$1 out=$2
+  rm -rf "$work/forge"
+  mkdir -p "$work/forge/owner"
+  git clone -q --bare "$src" "$work/forge/owner/repo.git"
+  # The fixture is cloned from $src, which already carries task/x. Remove it so
+  # "was the branch pushed?" actually tests push.sh.
+  git --git-dir "$work/forge/owner/repo.git" update-ref -d refs/heads/task/x
+  STUB_MODE="$mode" env PATH="$work/bin:$PATH" \
+    ENV_FILE="$work/publish.env" WORK_DIR="$work" \
+    FORGEJO_TOKEN=placeholder-token \
+    bash "$here/push.sh" >"$out" 2>"$work/err-$mode.log"
+}
+
+fail() { echo "FAIL: $*" >&2; exit 1; }
+pushed() { git --git-dir "$work/forge/owner/repo.git" rev-parse --verify -q refs/heads/task/x >/dev/null; }
+
+# 1. success
+run_case ok "$work/ok.json"
+jq -e '.schema=="joczbox.publish/v1" and .outcome=="succeeded" and .reason=="none" and (.prURL|length>0)' \
+  "$work/ok.json" >/dev/null || fail "success case: $(cat "$work/ok.json")"
+pushed || fail 'success case: the branch was not pushed'
+if grep -q 'placeholder-token' "$work/ok.json"; then
+  fail 'success case: the credential leaked into the result'
 fi
 
-echo "push.sh test: PASS"
+# 2. pull requests disabled: refused, and nothing may be pushed
+run_case no-pulls "$work/nopulls.json"
+jq -e '.outcome=="refused" and .reason=="pull-requests-disabled" and (.message|contains("has_pull_requests"))' \
+  "$work/nopulls.json" >/dev/null || fail "no-pulls case: $(cat "$work/nopulls.json")"
+if pushed; then
+  fail 'no-pulls case: the branch was pushed before the refusal'
+fi
+
+# 3. PR creation fails: the result must carry the forge status and message
+run_case pr-404 "$work/pr404.json"
+jq -e '.outcome=="failed" and .reason=="pr-create-failed"
+       and (.message|contains("404")) and (.message|contains("target"))' \
+  "$work/pr404.json" >/dev/null || fail "pr-404 case: $(cat "$work/pr404.json")"
+pushed || fail 'pr-404 case: the branch should have been pushed before the PR attempt'
+
+echo 'push.sh test: PASS (ok, pull-requests-disabled, pr-create-failed)'

@@ -60,31 +60,70 @@ if ! git checkout -q -B "$BRANCH" "refs/remotes/origin/$BRANCH" 2>"$WORK/checkou
 fi
 commit=$(git rev-parse HEAD 2>/dev/null || echo "")
 
-remote="$FORGE_URL/$OWNER/$REPO.git"
-helper='!f() { echo username=forgejo; echo "password=$FORGEJO_TOKEN"; }; f'
-if ! git -c credential.helper="$helper" push "$remote" "$BRANCH:$BRANCH" >"$WORK/push.log" 2>&1; then
-  res failed push-rejected "the forge rejected the branch"
-fi
-
 api_config="$WORK/curl.conf"
 umask 077
 printf 'header = "Authorization: token %s"\n' "$FORGEJO_TOKEN" > "$api_config"
 umask 022
+trap 'rm -f "$api_config"' EXIT
+
+# api calls the forge API and captures both the status and the body, so a
+# refusal is reported with the forge's own explanation instead of a generic
+# message. A discarded response turned a 404 into "no pull request could be
+# created" during the first live run.
+api() { # method url [json-body]
+  local method=$1 url=$2 data=${3:-} out
+  if [ -n "$data" ]; then
+    out=$(curl -sS -K "$api_config" -H 'Content-Type: application/json' \
+      -X "$method" "$url" -d "$data" -w $'\n%{http_code}' 2>"$WORK/api.err" || true)
+  else
+    out=$(curl -sS -K "$api_config" -X "$method" "$url" \
+      -w $'\n%{http_code}' 2>"$WORK/api.err" || true)
+  fi
+  API_STATUS=$(printf '%s' "$out" | tail -n1)
+  API_BODY=$(printf '%s' "$out" | sed '$d')
+}
+
+excerpt() { printf '%s' "${1:-}" | tr '\n' ' ' | cut -c1-200; }
+
+# Refuse before pushing when the repository cannot accept pull requests at all.
+# A repository converted from a mirror keeps has_pull_requests=false and the
+# pulls endpoint answers 404: that is a repository setting, not a permission
+# problem, and it must not cost a push to discover.
+api GET "$FORGE_API_URL/repos/$OWNER/$REPO"
+if [ "$API_STATUS" != "200" ]; then
+  res failed preflight-failed \
+    "could not read $OWNER/$REPO from the forge: HTTP ${API_STATUS:-no response} $(excerpt "$API_BODY")"
+fi
+# Note: jq's // operator treats false as empty, so `.has_pull_requests // true`
+# would return true for a disabled repository. Read the field directly; a
+# missing field yields "null" and does not refuse.
+if [ "$(jq -r '.has_pull_requests' <<<"$API_BODY" 2>/dev/null)" = "false" ]; then
+  res refused pull-requests-disabled \
+    "$OWNER/$REPO has pull requests disabled (has_pull_requests=false); enable pull requests in the repository settings, then retry"
+fi
+
+remote="$FORGE_URL/$OWNER/$REPO.git"
+helper='!f() { echo username=forgejo; echo "password=$FORGEJO_TOKEN"; }; f'
+if ! git -c credential.helper="$helper" push "$remote" "$BRANCH:$BRANCH" >"$WORK/push.log" 2>&1; then
+  res failed push-rejected \
+    "the forge rejected the branch: $(excerpt "$(tail -n 3 "$WORK/push.log" 2>/dev/null)")"
+fi
+
 body=$(jq -n --arg title "Publish $REPO:$BRANCH" --arg head "$BRANCH" --arg base "$BASE" \
   --arg body "Published from workspace ${WORKSPACE:-unknown} at $commit" \
   '{title:$title, head:$head, base:$base, body:$body}')
-response=$(curl -sS -K "$api_config" -H 'Content-Type: application/json' \
-  -X POST "$FORGE_API_URL/repos/$OWNER/$REPO/pulls" -d "$body" 2>/dev/null || true)
-pr_url=$(jq -r '.html_url // empty' <<<"$response" 2>/dev/null || true)
+api POST "$FORGE_API_URL/repos/$OWNER/$REPO/pulls" "$body"
+pr_url=$(jq -r '.html_url // empty' <<<"$API_BODY" 2>/dev/null || true)
+pr_status=$API_STATUS
+pr_body=$API_BODY
 if [ -z "$pr_url" ]; then
-  response=$(curl -sS -K "$api_config" \
-    "$FORGE_API_URL/repos/$OWNER/$REPO/pulls?state=all&limit=50" 2>/dev/null || true)
+  api GET "$FORGE_API_URL/repos/$OWNER/$REPO/pulls?state=all&limit=50"
   pr_url=$(jq -r --arg head "$BRANCH" \
-    '.[]? | select(.head.ref == $head) | .html_url' <<<"$response" 2>/dev/null | head -n1)
+    '.[]? | select(.head.ref == $head) | .html_url' <<<"$API_BODY" 2>/dev/null | head -n1)
 fi
-rm -f "$api_config"
 if [ -z "$pr_url" ]; then
-  res failed pr-create-failed "the branch was pushed but no pull request could be created"
+  res failed pr-create-failed \
+    "the branch was pushed but no pull request could be created: HTTP ${pr_status:-no response} $(excerpt "$pr_body")"
 fi
 
 res succeeded none "" "$pr_url" "$commit" "${FILES:-0}"
