@@ -22,6 +22,11 @@ TOKENS=/sandbox/tokens.env
 # gnu zellij; the sandbox seccomp is default-allow (no shim).
 ZJ=(/usr/local/bin/zellij)
 
+# zellij resolves its config directory from its own home lookup, which here is
+# /sandbox/.config rather than XDG_CONFIG_HOME. Without this it loads its
+# generated default config and every pane keeps TERM=dumb.
+export ZELLIJ_CONFIG_FILE="$XDG_CONFIG_HOME/zellij/config.kdl"
+
 mkdir -p "$XDG_CONFIG_HOME/zellij" "$XDG_CACHE_HOME/zellij" \
          "$XDG_CONFIG_HOME/opencode" "$XDG_DATA_HOME" "$XDG_STATE_HOME"
 
@@ -192,7 +197,15 @@ if command -v dewey >/dev/null 2>&1; then
   DEWEY_ENDPOINT="${DEWEY_EMBEDDING_ENDPOINT:-http://10.0.0.20:11434}"
   export DEWEY_EMBEDDING_MODEL="$DEWEY_MODEL"
   export DEWEY_EMBEDDING_ENDPOINT="$DEWEY_ENDPOINT"
-  DEWEY_TAGS="$(curl -fsS -m 3 "$DEWEY_ENDPOINT/api/tags" 2>/dev/null || true)"
+  # Probe with retries: the sandbox network brokered path is not ready in the
+  # first second of the container, and a single failed probe would silently
+  # downgrade the sandbox to keyword mode with no store or index.
+  DEWEY_TAGS=""
+  for _ in $(seq 1 10); do
+    DEWEY_TAGS="$(curl -fsS -m 3 "$DEWEY_ENDPOINT/api/tags" 2>/dev/null || true)"
+    [ -n "$DEWEY_TAGS" ] && break
+    sleep 2
+  done
   if ! printf '%s' "$DEWEY_TAGS" | grep -Fq "\"$DEWEY_MODEL\""; then
     DEWEY_ARGS+=(--no-embeddings)
     DEWEY_MODE=keyword
