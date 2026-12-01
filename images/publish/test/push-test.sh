@@ -46,16 +46,44 @@ cat > "$work/bin/curl" <<'STUB'
 # -w '\n%{http_code}' and splits the last line off as the status.
 mode=${STUB_MODE:-ok}
 args="$*"
+is_post=0; case "$args" in *" -X POST"*) is_post=1;; esac
+is_pulls=0; case "$args" in *"/pulls"*) is_pulls=1;; esac
+
+# Repository preflight: no /pulls in the URL.
+if [ "$is_pulls" -eq 0 ]; then
+  if [ "$mode" = "no-pulls" ]; then
+    printf '%s\n%s\n' '{"full_name":"owner/repo","has_pull_requests":false}' 200
+  else
+    printf '%s\n%s\n' '{"full_name":"owner/repo","has_pull_requests":true}' 200
+  fi
+  exit 0
+fi
+
 case "$mode" in
-  no-pulls)
-    printf '%s\n%s\n' '{"full_name":"owner/repo","has_pull_requests":false}' 200 ;;
+  existing-open)
+    if [ "$is_post" -eq 1 ]; then
+      printf '%s\n%s\n' '{"message":"must not create a second PR"}' 500
+    else
+      printf '%s\n%s\n' '[{"number":1,"state":"open","head":{"ref":"task/x"},"html_url":"https://forgejo.example/owner/repo/pulls/1"}]' 200
+    fi ;;
   pr-404)
-    case "$args" in
-      *"/pulls"*) printf '%s\n%s\n' '{"message":"The target couldn'"'"'t be found."}' 404 ;;
-      *)          printf '%s\n%s\n' '{"has_pull_requests":true}' 200 ;;
-    esac ;;
+    if [ "$is_post" -eq 1 ]; then
+      printf '%s\n%s\n' '{"message":"The target couldn'"'"'t be found."}' 404
+    else
+      printf '%s\n%s\n' '[]' 200
+    fi ;;
+  closed-only)
+    if [ "$is_post" -eq 1 ]; then
+      printf '%s\n%s\n' '{"html_url":"https://forgejo.example/owner/repo/pulls/2"}' 201
+    else
+      printf '%s\n%s\n' '[]' 200
+    fi ;;
   *)
-    printf '%s\n%s\n' '{"html_url":"https://forgejo.example/owner/repo/pulls/1","has_pull_requests":true}' 200 ;;
+    if [ "$is_post" -eq 1 ]; then
+      printf '%s\n%s\n' '{"html_url":"https://forgejo.example/owner/repo/pulls/1"}' 201
+    else
+      printf '%s\n%s\n' '[]' 200
+    fi ;;
 esac
 STUB
 chmod +x "$work/bin/curl"
@@ -101,4 +129,14 @@ jq -e '.outcome=="failed" and .reason=="pr-create-failed"
   "$work/pr404.json" >/dev/null || fail "pr-404 case: $(cat "$work/pr404.json")"
 pushed || fail 'pr-404 case: the branch should have been pushed before the PR attempt'
 
-echo 'push.sh test: PASS (ok, pull-requests-disabled, pr-create-failed)'
+# 4. an open PR for this head is reused; no second one is created
+run_case existing-open "$work/open.json"
+jq -e '.outcome=="succeeded" and (.prURL|endswith("/pulls/1"))' \
+  "$work/open.json" >/dev/null || fail "existing-open case: $(cat "$work/open.json")"
+
+# 5. a closed PR is not reused: a new one is created
+run_case closed-only "$work/closed.json"
+jq -e '.outcome=="succeeded" and (.prURL|endswith("/pulls/2"))' \
+  "$work/closed.json" >/dev/null || fail "closed-only case: $(cat "$work/closed.json")"
+
+echo 'push.sh test: PASS (ok, pull-requests-disabled, pr-create-failed, existing-open, closed-only)'

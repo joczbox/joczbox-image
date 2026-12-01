@@ -109,14 +109,25 @@ if ! git -c credential.helper="$helper" push "$remote" "$BRANCH:$BRANCH" >"$WORK
     "the forge rejected the branch: $(excerpt "$(tail -n 3 "$WORK/push.log" 2>/dev/null)")"
 fi
 
-body=$(jq -n --arg title "Publish $REPO:$BRANCH" --arg head "$BRANCH" --arg base "$BASE" \
-  --arg body "Published from workspace ${WORKSPACE:-unknown} at $commit" \
-  '{title:$title, head:$head, base:$base, body:$body}')
-api POST "$FORGE_API_URL/repos/$OWNER/$REPO/pulls" "$body"
-pr_url=$(jq -r '.html_url // empty' <<<"$API_BODY" 2>/dev/null || true)
+# Reuse an open pull request for this head: a retry must not create a second
+# one. A closed PR is deliberately not reused — closing it was a decision.
+api GET "$FORGE_API_URL/repos/$OWNER/$REPO/pulls?state=open&limit=50"
 pr_status=$API_STATUS
 pr_body=$API_BODY
+pr_url=$(jq -r --arg head "$BRANCH" \
+  '.[]? | select(.head.ref == $head) | .html_url' <<<"$API_BODY" 2>/dev/null | head -n1)
+
 if [ -z "$pr_url" ]; then
+  body=$(jq -n --arg title "Publish $REPO:$BRANCH" --arg head "$BRANCH" --arg base "$BASE" \
+    --arg body "Published from workspace ${WORKSPACE:-unknown} at $commit" \
+    '{title:$title, head:$head, base:$base, body:$body}')
+  api POST "$FORGE_API_URL/repos/$OWNER/$REPO/pulls" "$body"
+  pr_status=$API_STATUS
+  pr_body=$API_BODY
+  pr_url=$(jq -r '.html_url // empty' <<<"$API_BODY" 2>/dev/null || true)
+fi
+if [ -z "$pr_url" ]; then
+  # Last resort: the forge may have created it in a race.
   api GET "$FORGE_API_URL/repos/$OWNER/$REPO/pulls?state=all&limit=50"
   pr_url=$(jq -r --arg head "$BRANCH" \
     '.[]? | select(.head.ref == $head) | .html_url' <<<"$API_BODY" 2>/dev/null | head -n1)
