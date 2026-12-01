@@ -49,6 +49,7 @@ deployment overrides:
 | Gateway namespace | `openshell-example` | `GATEWAY_NAMESPACE` / the namespace of the sandbox pod |
 | Sandbox name | `sandbox-1` | `SANDBOX_NAME` |
 | Sandbox policy | `scripts/k8s-sandbox-policy.yaml` | `SANDBOX_POLICY=<path>` for `create-sandbox.sh` |
+| Zellij pane `TERM` | `vt100` | `--env ZELLIJ_PANE_TERM=…` at sandbox create |
 
 Keep the real values in an untracked overlay (for example `.opencode/site/`),
 never in the tree. The shipped policy is an example: applying it to a real
@@ -75,6 +76,33 @@ bash deploy/smoke.sh sandbox-3 github.com/joczbox
 
 `apply.sh` publishes only the service; the web client (4096) is reachable
 through a local forward (`deploy/phase1/forward.sh`), not the gateway.
+
+## Interactive session (zellij web)
+
+The sandbox starts the zellij web server on `127.0.0.1:8082` (forward it
+locally) and writes a login token to `/sandbox/zellij-web-token.txt`.
+
+It does **not** pre-create a session. Zellij 0.46 sessions created from the CLI
+are not registered with the web client's session list, so web clients reconnect
+forever with `Unknown web_client_id`. The web client therefore creates a
+session itself the first time you authenticate, and that session gets a random
+name such as `considerate-donkey`.
+
+`oczjflow` looks sessions up by workspace name (`<host>:<org>`), so rename the
+auto-created session and add the tabs from inside it:
+
+```sh
+zellij action rename-session forgejo.example.com:org
+oczjflow tabs forgejo.example.com/org
+```
+
+Pane `TERM` defaults to `vt100` and is set through the zellij config `env`
+block, because zellij overrides the process environment (CLI panes get `xterm`,
+web-client panes get `dumb`). Override it per sandbox with
+`--env ZELLIJ_PANE_TERM=xterm-256color`.
+
+`ZELLIJ_PRELOAD_SESSION=1` opts back into a CLI-created session; that is only
+useful with a terminal client, not the web UI.
 
 ## Current state (2026-11-23)
 

@@ -8,6 +8,11 @@ export HOME=/sandbox/home
 
 SESSION="${ZELLIJ_SESSION:-uf-sandbox}"
 ZELLIJ_PORT="${ZELLIJ_WEB_PORT:-8082}"
+# TERM for every pane. Zellij forces xterm for CLI panes and the web client
+# yields "dumb", so the value is set through the config `env` block (the only
+# thing that overrides it). Override per sandbox with
+# --env ZELLIJ_PANE_TERM=xterm-256color.
+ZELLIJ_PANE_TERM="${ZELLIJ_PANE_TERM:-vt100}"
 OPENCODE_PORT="${OPENCODE_PORT:-4096}"
 OPENCODE_SERVICE_PORT="${OPENCODE_SERVICE_PORT:-15000}"
 TOKENS=/sandbox/tokens.env
@@ -60,10 +65,15 @@ fi
 if command -v replicator >/dev/null 2>&1; then
   replicator setup > /sandbox/replicator-setup.log 2>&1 || true
 fi
-cat >"$XDG_CONFIG_HOME/zellij/config.kdl" <<'EOF'
+cat >"$XDG_CONFIG_HOME/zellij/config.kdl" <<EOF
 web_server false
 web_sharing "on"
 default_shell "bash"
+// Pane TERM. Set here because zellij overrides the server environment:
+// CLI-created panes get xterm and web-client panes get "dumb" without it.
+env {
+    TERM "$ZELLIJ_PANE_TERM"
+}
 EOF
 
 # OpenCode config: Dewey MCP (in-container) + the lab LLM.
