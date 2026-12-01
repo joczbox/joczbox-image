@@ -33,6 +33,25 @@ write_result() {
     > "$RESULT.tmp" && mv "$RESULT.tmp" "$RESULT"
 }
 
+# redact removes credential values before anything is written to the result. The
+# sandbox holds read-only placeholders, but a run can still echo one, and the
+# tail ends up in status.
+redact() {
+  local text=$1 name value
+  while IFS='=' read -r name value; do
+    case "$name" in
+      *TOKEN*|*SECRET*|*PASSWORD*|*API_KEY*|*APIKEY*)
+        if [ -n "$value" ] && [ "${#value}" -ge 8 ]; then
+          text=${text//"$value"/[redacted]}
+        fi
+        ;;
+    esac
+  done < <(env)
+  printf '%s' "$text" | sed -E \
+    -e 's/(ghp_|github_pat_|glpat-|xox[baprs]-)[A-Za-z0-9_-]{8,}/\1[redacted]/g' \
+    -e 's/(sk-)[A-Za-z0-9]{16,}/\1[redacted]/g'
+}
+
 # find_checkout locates the seeded repository by name.
 find_checkout() {
   local repo=$1
@@ -69,7 +88,7 @@ run_attempt() {
     "Apply the OpenSpec change '$change'. Read openspec/changes/$change/ and implement it. Do not create branches, commits or pushes." 2>&1)
   rc=$?
 
-  tail=$(printf '%s' "$out" | tail -c 1024 | tr -d '\000')
+  tail=$(redact "$(printf '%s' "$out" | tail -c 1024 | tr -d '\000')")
 
   if [ "$rc" -eq 124 ]; then
     timed_out=true

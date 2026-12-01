@@ -39,6 +39,7 @@ printf '%s' "$*" > "$STUB_ARGV"
 case "${STUB_MODE:-ok}" in
   ok)      printf 'applied\n' >> main.go; exit 0 ;;
   model)   echo "Error: Model unavailable: bogus/model" >&2; exit 1 ;;
+  leak)    printf 'using token ghp_%s\n' "abcdefghijklmnopqrstuvwxyz0123456789" >&2; exit 1 ;;
   timeout) exit 124 ;;
   *)       echo "boom" >&2; exit 1 ;;
 esac
@@ -81,6 +82,14 @@ run_task model
 jq -e '.failureKind=="model-unavailable" and .exitCode==1' "$work/task/result.json" >/dev/null \
   || fail "expected model-unavailable: $(cat "$work/task/result.json")"
 
+# 3b. A token-shaped string is redacted before it reaches the result.
+setup_project
+run_task leak
+jq -e '.outputTail|contains("[redacted]")' "$work/task/result.json" >/dev/null \
+  || fail "expected a redacted tail: $(cat "$work/task/result.json")"
+leaked="ghp_$(printf '%s' abcdefghijklmnopqrstuvwxyz0123456789)"
+grep -q "$leaked" "$work/task/result.json" && fail "the token leaked into the result"
+
 # 4. A timeout is reported as timedOut with no commit.
 setup_project
 run_task timeout
@@ -92,4 +101,4 @@ rm -f "$work/task/payload.json" "$work/task/result.json"
 run_task ok
 [ ! -f "$work/task/result.json" ] || fail "a run without a payload must not write a result"
 
-echo "k8s-task-run test: PASS (ok, missing-change, model-unavailable, timeout, no-payload)"
+echo "k8s-task-run test: PASS (ok, missing-change, model-unavailable, redaction, timeout, no-payload)"
