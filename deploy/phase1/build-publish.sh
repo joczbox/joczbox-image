@@ -3,13 +3,16 @@
 # image.
 #
 # Containerfile.publish defaults BASE_IMAGE to the public example registry, so a
-# site build must pass the real sandbox image as a build arg; without it the
-# build fails trying to pull registry.example.com.
+# site build must point it at the real sandbox image. This cluster's Docker
+# builder drops both `oc start-build --build-arg` and
+# `dockerStrategy.buildArgs` (the BuildConfig only keeps dockerfilePath), so the
+# ARG default is rewritten in a staged copy of the build context instead.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 NS=joczbox
 BUILD=joczbox-publish
+STAGE="$ROOT/.opencode/tmp/publish-stage"
 
 BASE="$(oc get istag -n "$NS" joczbox-image:latest -o jsonpath='{.image.dockerImageReference}')"
 if [ -z "$BASE" ]; then
@@ -18,8 +21,19 @@ if [ -z "$BASE" ]; then
 fi
 echo "== base: $BASE =="
 
-oc start-build "$BUILD" -n "$NS" --from-dir="$ROOT" \
-  --build-arg="BASE_IMAGE=$BASE" --follow
+rm -rf "$STAGE"
+mkdir -p "$STAGE"
+tar -C "$ROOT" --exclude=.git --exclude=.opencode --exclude=.uf -cf - . | tar -x -C "$STAGE"
+sed -i "s|^ARG BASE_IMAGE=.*|ARG BASE_IMAGE=$BASE|" "$STAGE/Containerfile.publish"
+echo "== staged ARG =="
+grep -n '^ARG BASE_IMAGE' "$STAGE/Containerfile.publish"
+
+if [ -e "$STAGE/.opencode" ] || [ -e "$STAGE/.git" ]; then
+  echo 'ERROR: local-only paths leaked into the build context' >&2
+  exit 1
+fi
+
+oc start-build "$BUILD" -n "$NS" --from-dir="$STAGE" --follow
 
 echo "== image =="
 oc get istag -n "$NS" "${BUILD}:latest" \
