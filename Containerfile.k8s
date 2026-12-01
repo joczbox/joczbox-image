@@ -139,18 +139,22 @@ RUN chmod 0755 /usr/local/bin/k8s-entrypoint.sh /usr/local/bin/k8s-pair
 # Example defaults only. A site build rewrites these ARGs (see
 # deploy/phase1/build.sh), because the examples are unreachable in a real
 # cluster: the lab endpoints are site values.
-ARG DEWEY_EMBEDDING_ENDPOINT=http://10.0.0.20:11434
-ARG OPENCODE_LLM_BASE_URL=http://10.0.0.20:8080/v1
+# Named SITE_* on purpose: the base image already defines these variables as
+# ENV, and this builder expands ENV X=${X} from the inherited ENV rather than an
+# in-stage ARG of the same name. Distinct names avoid the collision (build args
+# cannot be used here either, see deploy/phase1/build.sh).
+ARG SITE_DEWEY_EMBEDDING_ENDPOINT=http://10.0.0.20:11434
+ARG SITE_OPENCODE_LLM_BASE_URL=http://10.0.0.20:8080/v1
 
 ENV HOME=/sandbox/home \
     XDG_CONFIG_HOME=/sandbox/home/.config \
     XDG_CACHE_HOME=/sandbox/home/.cache \
     XDG_DATA_HOME=/sandbox/home/.local/share \
     XDG_STATE_HOME=/sandbox/home/.local/state \
-    DEWEY_EMBEDDING_ENDPOINT=${DEWEY_EMBEDDING_ENDPOINT} \
-    OPENCODE_LLM_BASE_URL=${OPENCODE_LLM_BASE_URL} \
-    DEWEY_EMBEDDING_ENDPOINT_SITE=${DEWEY_EMBEDDING_ENDPOINT} \
-    OPENCODE_LLM_BASE_URL_SITE=${OPENCODE_LLM_BASE_URL} \
+    DEWEY_EMBEDDING_ENDPOINT=${SITE_DEWEY_EMBEDDING_ENDPOINT} \
+    OPENCODE_LLM_BASE_URL=${SITE_OPENCODE_LLM_BASE_URL} \
+    DEWEY_EMBEDDING_ENDPOINT_SITE=${SITE_DEWEY_EMBEDDING_ENDPOINT} \
+    OPENCODE_LLM_BASE_URL_SITE=${SITE_OPENCODE_LLM_BASE_URL} \
     DEWEY_EMBEDDING_MODEL=hf.co/bartowski/granite-embedding-30m-english-GGUF:Q8_0 \
     PATH=/usr/local/bin:/usr/local/go/bin:/usr/bin:/bin:/usr/local/sbin:/usr/sbin
 
