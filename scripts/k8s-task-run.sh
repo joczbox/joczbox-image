@@ -88,6 +88,15 @@ run_attempt() {
   git -C "$project" reset -q --hard >/dev/null 2>&1 || true
   git -C "$project" clean -qfd >/dev/null 2>&1 || true
 
+  # The sandbox's agent tooling writes its own state into the work tree (.uf/).
+  # That is never part of a task's change, and the publish gate rightly refuses
+  # a protected path, so keep it out of the index with a local exclude. The file
+  # lives in .git and is not committed; anything else the agent touches still
+  # surfaces at the gate instead of being dropped silently.
+  exclude="$(git -C "$project" rev-parse --absolute-git-dir)/info/exclude"
+  mkdir -p "$(dirname "$exclude")"
+  grep -qxF '.uf/' "$exclude" 2>/dev/null || printf '%s\n' '.uf/' >>"$exclude"
+
   out=$(cd "$project" && timeout "$budget" "$TASK_AGENT" run \
     --model "$TASK_MODEL" \
     "Apply the OpenSpec change '$change'. Read openspec/changes/$change/ and implement it. Do not create branches, commits or pushes." 2>&1)

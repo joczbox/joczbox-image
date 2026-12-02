@@ -38,7 +38,9 @@ cat > "$work/bin/opencode" <<'STUB'
 printf '%s' "$*" > "$STUB_ARGV"
 printf 'x\n' >> "$STUB_COUNT"
 case "${STUB_MODE:-ok}" in
-  ok)      printf 'applied\n' >> main.go; exit 0 ;;
+  ok)      mkdir -p .uf/replicator
+           printf 'noise\n' > .uf/replicator/replicator.log
+           printf 'applied\n' >> main.go; exit 0 ;;
   model)   echo "Error: Model unavailable: bogus/model" >&2; exit 1 ;;
   leak)    printf 'using token ghp_%s\n' "abcdefghijklmnopqrstuvwxyz0123456789" >&2; exit 1 ;;
   timeout) exit 124 ;;
@@ -72,6 +74,18 @@ grep -q -- '--format' "$work/argv" && fail "argv must not request the JSON strea
 # The task agent must run on the hosted (enmaas) provider, never the lab model.
 grep -q -- '--model hosted/' "$work/argv" || fail "argv did not select a hosted model: $(cat "$work/argv")"
 grep -q -- '--model lab/' "$work/argv" && fail "argv selected the lab model: $(cat "$work/argv")"
+
+# 1a. Tool state under .uf/ is never committed: the publish gate protects it.
+setup_project
+run_task ok
+commit=$(jq -r '.commit' "$work/task/result.json")
+[ -n "$commit" ] || fail "a run with tool state did not commit"
+git -C "$work/src/forge.example.com/org/repo" ls-tree -r --name-only "$commit" | grep -q '^\.uf/' \
+  && fail "the commit carried .uf/ tool state"
+[ -f "$work/src/forge.example.com/org/repo/.uf/replicator/replicator.log" ] \
+  || fail "the exclude must not delete the agent's tool state"
+git -C "$work/src/forge.example.com/org/repo" ls-tree -r --name-only "$commit" | grep -q '^main.go$' \
+  || fail "the commit dropped the agent's work"
 
 # 1b. A restart must not repeat an attempt that already has a result.
 runs=$(wc -l < "$work/count")
