@@ -187,6 +187,28 @@ presenting the service's cookie from a *different* hostname, which
 local forward (`http://127.0.0.1:4096/`) for the web client, or set
 `EXPOSE_WEB=1` to publish it anyway (it will load but not pair).
 
+## Operator exposure (spec 007)
+
+`joczbox-operator` publishes a workspace's services from
+`spec.exposure.services`: `svc:15000` (the OpenCode browser app) and, opt-in,
+`zellij:8082` (the zellij page). It does **not** expose 4096, for the SameSite
+reason above. Each service gets a scope-qualified route
+(`<scope>--<sandbox>--<service>`); the status URL is the browser URL and carries
+no internal `:8080`.
+
+The zellij **terminal** is a WebSocket. The OpenShell gateway's service path does
+not carry the upgrade (loopback returns `101`; through the route it returns `502
+protocol_error`, and `enable_websocket_tunnel` makes no difference). Use the
+loopback forward:
+
+```sh
+openshell -g <gateway> --workspace <scope> forward service <sandbox> \
+  --target-port 8082 --local 8082
+# http://127.0.0.1:8082/ and the token from /sandbox/zellij-web-token.txt
+```
+
+`svc:15000` is HTTP/SSE and is routable.
+
 ## Lifecycle / teardown
 
 - Deleting the sandbox clears its exposed services; re-run `apply.sh` after a
