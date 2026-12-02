@@ -1,5 +1,32 @@
 # Changelog: joczbox-image
 
+## 0.4.0-rc.0 — 2026-12-02
+
+Pairs with `joczbox-operator` 0.4.0-rc.0. No image code changes: this release
+records how the operator publishes the surfaces the image already runs.
+
+### Changed
+
+- `deploy/phase2/README.md` documents the operator exposure contract:
+  `svc:15000` (OpenCode browser app) and opt-in `zellij:8082` (zellij page).
+- The zellij terminal is documented as a local
+  `openshell forward service` path; the OpenShell gateway's service route does
+  not carry the WebSocket upgrade.
+- The OpenCode web client on 4096 remains unexposed: its SameSite session cookie
+  cannot pair through the gateway.
+
+### Compatibility
+
+| Component | Version |
+|---|---|
+| Task payload / result | `joczbox.task/v1` / `joczbox.task-result/v1` |
+| Publish result | `joczbox.publish/v1` |
+| Seed result | `joczbox.seed/v1` |
+| Operator | `joczbox-operator` 0.4.0-rc.0 |
+
+The sandbox (`75df33ce`) and publish (`e11a03bd`) digests are unchanged; the
+operator manifest is `joczbox-operator/releases/0.4.0-rc.0.yaml`.
+
 ## 0.3.0-rc.0 — 2026-12-02
 
 Pairs with `joczbox-operator` 0.3.0-rc.0: every gateway command in the seed and
