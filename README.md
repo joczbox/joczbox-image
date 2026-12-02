@@ -66,6 +66,20 @@ cluster blocks every endpoint it does not list.
 - `.opencode/` is a local working directory: the plugins referenced by
   `opencode.json` live there and are not part of this repository.
 
+## Tests
+
+Every offline check in one tracked runner — the four shell suites (publish push
+and gate contracts, seed context, task payload), `bash -n` over the tree, JSON
+and YAML parsing, and a secret-shape grep:
+
+```sh
+bash hack/test.sh
+```
+
+The suites are hermetic: a stub `opencode`, a stub forge and local git, so they
+need no cluster and no credentials. `.github/workflows/ci.yml` runs the same
+script on every push and pull request.
+
 ## Build and deploy
 
 ```sh

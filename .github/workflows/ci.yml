@@ -1,0 +1,22 @@
+name: ci
+
+# One gate. The suites are hermetic (stub agent, stub forge, local git), so they
+# run on every push and pull request with no cluster and no credentials.
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: offline checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # hack/test.sh greps the tracked tree; a full clone keeps git grep honest.
+          fetch-depth: 1
+      - name: Run every suite and static check
+        run: bash hack/test.sh

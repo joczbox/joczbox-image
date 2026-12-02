@@ -1,0 +1,55 @@
+# Changelog: joczbox-image
+
+## 0.1.0-rc.0 — 2026-12-02
+
+First release candidate: the sandbox supervisor and the publish/task scripts
+that the `joczbox-operator` drives.
+
+### Added
+
+- **Task runner** (`/usr/local/bin/k8s-task-run`): consumes
+  `/sandbox/task/payload.json` (`joczbox.task/v1`) and writes
+  `/sandbox/task/result.json` (`joczbox.task-result/v1`).
+  - Starts at boot and waits for work, so a payload delivered after the sandbox
+    is up is picked up without a restart.
+  - Resets the checkout to `opsx/<change>` before every attempt; a restart does
+    not repeat an attempt whose result is already on disk.
+  - Refuses a missing change directory before the agent starts
+    (`failureKind: missing-change`).
+  - Runs the agent under the declared budget with an explicit hosted model
+    (`--model`, default `hosted/rits/zai-org/glm-5-3`).
+  - Commits as `joczbox task <task.runner@joczbox.kieley.io>`; keeps tool state
+    (`.uf/`) out of the index via a repository-local exclude.
+  - Redacts credential-shaped strings and caps the output tail at 1 KiB before
+    writing the result, because that tail reaches `status`.
+- **Publish push** refuses a second publication over an open pull request:
+  identical content republishes with no push, a different commit is refused as
+  `existing-pull-request` naming the PR.
+- **Hosted provider wiring**: the OpenCode config reads
+  `HOSTED_LLM_BASE_URL` (site build) with `{env:ENMAAS_API_KEY}`, so the hosted
+  provider works without a runtime patch.
+
+### Verification
+
+```sh
+bash hack/test.sh    # every suite below, plus syntax, JSON/YAML and secret shapes
+```
+
+| Suite | Covers |
+|---|---|
+| `images/publish/test/push-test.sh` | push outcomes incl. republish and existing-PR refusal |
+| `images/publish/test/publish-test.sh` | gate/Job result contract |
+| `images/publish/test/seed-context-test.sh` | seed context staging |
+| `images/task/test/task-payload-test.sh` | payload intake, argv, reset, identity, redaction, timeout, restart |
+
+### Compatibility
+
+| Component | Version |
+|---|---|
+| Task payload / result | `joczbox.task/v1` / `joczbox.task-result/v1` |
+| Publish result | `joczbox.publish/v1` |
+| Seed result | `joczbox.seed/v1` |
+| Operator | `joczbox-operator` `0.1.0-rc.0` |
+| Base | `quay.io/unbound-force/opencode-dev` (pinned digest) |
+
+Tested with operator image `sha256:baf4fab5…`.
