@@ -74,7 +74,7 @@ case "$(cat "$work/argv")" in
   *) fail "argv did not start with run: $(cat "$work/argv")" ;;
 esac
 grep -q -- '--format' "$work/argv" && fail "argv must not request the JSON stream"
-# The task agent must run on the hosted (enmaas) provider, never the lab model.
+# The task agent must run on the hosted (remote-rh-enmaas) provider, never the lab model.
 grep -q -- '--model hosted/' "$work/argv" || fail "argv did not select a hosted model: $(cat "$work/argv")"
 grep -q -- '--model lab/' "$work/argv" && fail "argv selected the lab model: $(cat "$work/argv")"
 

@@ -16,7 +16,7 @@ ZELLIJ_PORT="${ZELLIJ_WEB_PORT:-8082}"
 ZELLIJ_PANE_TERM="${ZELLIJ_PANE_TERM:-xterm-256color}"
 OPENCODE_PORT="${OPENCODE_PORT:-4096}"
 OPENCODE_SERVICE_PORT="${OPENCODE_SERVICE_PORT:-15000}"
-# The hosted (enmaas) provider. A site build sets HOSTED_LLM_BASE_URL_SITE from
+# The hosted (remote-rh-enmaas) provider. A site build sets HOSTED_LLM_BASE_URL_SITE from
 # the ARG; a sandbox may override it with a plain HOSTED_LLM_BASE_URL env. The
 # fallback is the public example and is unreachable on purpose: a site build is
 # required for the hosted provider to work.
