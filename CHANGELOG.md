@@ -1,5 +1,31 @@
 # Changelog: joczbox-image
 
+## 0.3.0-rc.0 — 2026-12-02
+
+Pairs with `joczbox-operator` 0.3.0-rc.0: every gateway command in the seed and
+publish scripts names the installation's OpenShell workspace scope.
+
+### Changed
+
+- `images/publish/seed.sh` and `images/publish/publish.sh` pass
+  `--workspace "$OPENSHELL_WORKSPACE"` to every `openshell … sandbox` command and
+  default it to `default` when the operator sets none. The CLI defaults
+  `--workspace` to `default`, so an omitted flag would operate on the wrong
+  environment's sandbox and succeed silently.
+- `hack/test.sh` fails a resource command that omits the scope and asserts the
+  default exists.
+
+### Compatibility
+
+| Component | Version |
+|---|---|
+| Task payload / result | `joczbox.task/v1` / `joczbox.task-result/v1` |
+| Publish result | `joczbox.publish/v1` |
+| Seed result | `joczbox.seed/v1` |
+| Operator | `joczbox-operator` 0.3.0-rc.0 |
+
+Digests in `joczbox-operator/releases/0.3.0-rc.0.yaml`.
+
 ## 0.2.0-rc.0 — 2026-12-02
 
 Pairs with `joczbox-operator` 0.2.0-rc.0: the sandbox selects its model from the
