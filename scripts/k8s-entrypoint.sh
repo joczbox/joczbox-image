@@ -305,6 +305,13 @@ cat "$TOKENS"
 # sandbox is up, so the runner starts unconditionally and waits for work. It
 # runs beside the services because the operator never execs into the sandbox;
 # a sandbox that is never given a payload simply sleeps.
+#
+# Export the resolved model variables: the runner is a child process, and its
+# `--model` must match the provider/model block written above. Without the
+# export it falls back to a generic lab name the local provider does not serve,
+# which surfaces as ModelUnavailable before the agent reads the change.
+export OPENCODE_LLM_BASE_URL OPENCODE_LLM_MODEL OPENCODE_LLM_API_KEY
+export HOSTED_LLM_BASE_URL HOSTED_MODEL
 mkdir -p /sandbox/task
 /usr/local/bin/k8s-task-run > /sandbox/task.log 2>&1 &
 TASK_PID=$!
