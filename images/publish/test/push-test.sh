@@ -64,7 +64,7 @@ case "$mode" in
     if [ "$is_post" -eq 1 ]; then
       printf '%s\n%s\n' '{"message":"must not create a second PR"}' 500
     else
-      printf '%s\n%s\n' '[{"number":1,"state":"open","head":{"ref":"task/x"},"html_url":"https://forgejo.example/owner/repo/pulls/1"}]' 200
+      printf '%s\n%s\n' "[{\"number\":1,\"state\":\"open\",\"head\":{\"ref\":\"task/x\",\"sha\":\"${STUB_HEAD_SHA:-}\"},\"html_url\":\"https://forgejo.example/owner/repo/pulls/1\"}]" 200
     fi ;;
   pr-404)
     if [ "$is_post" -eq 1 ]; then
@@ -96,7 +96,7 @@ run_case() { # mode outfile
   # The fixture is cloned from $src, which already carries task/x. Remove it so
   # "was the branch pushed?" actually tests push.sh.
   git --git-dir "$work/forge/owner/repo.git" update-ref -d refs/heads/task/x
-  STUB_MODE="$mode" env PATH="$work/bin:$PATH" \
+  STUB_MODE="$mode" STUB_HEAD_SHA="${STUB_HEAD_SHA:-}" env PATH="$work/bin:$PATH" \
     ENV_FILE="$work/publish.env" WORK_DIR="$work" \
     FORGEJO_TOKEN=placeholder-token \
     bash "$here/push.sh" >"$out" 2>"$work/err-$mode.log"
@@ -129,14 +129,28 @@ jq -e '.outcome=="failed" and .reason=="pr-create-failed"
   "$work/pr404.json" >/dev/null || fail "pr-404 case: $(cat "$work/pr404.json")"
 pushed || fail 'pr-404 case: the branch should have been pushed before the PR attempt'
 
-# 4. an open PR for this head is reused; no second one is created
-run_case existing-open "$work/open.json"
+# 4. an open PR for this head tracks the same commit: succeed with it, push
+#    nothing (a republish must not need a push)
+task_sha=$(git -C "$src" rev-parse task/x)
+STUB_HEAD_SHA=$task_sha run_case existing-open "$work/open.json"
 jq -e '.outcome=="succeeded" and (.prURL|endswith("/pulls/1"))' \
   "$work/open.json" >/dev/null || fail "existing-open case: $(cat "$work/open.json")"
+if pushed; then
+  fail 'existing-open case: identical content must not be pushed again'
+fi
+
+# 6. an open PR tracks a different commit: refused before the push, naming the PR
+STUB_HEAD_SHA=0123456789abcdef0123456789abcdef01234567 run_case existing-open "$work/diverged.json"
+jq -e '.outcome=="refused" and .reason=="existing-pull-request"
+       and (.message|contains("/pulls/1")) and (.message|contains("close it"))' \
+  "$work/diverged.json" >/dev/null || fail "diverged case: $(cat "$work/diverged.json")"
+if pushed; then
+  fail 'diverged case: the branch must not be pushed over an open PR'
+fi
 
 # 5. a closed PR is not reused: a new one is created
 run_case closed-only "$work/closed.json"
 jq -e '.outcome=="succeeded" and (.prURL|endswith("/pulls/2"))' \
   "$work/closed.json" >/dev/null || fail "closed-only case: $(cat "$work/closed.json")"
 
-echo 'push.sh test: PASS (ok, pull-requests-disabled, pr-create-failed, existing-open, closed-only)'
+echo 'push.sh test: PASS (ok, pull-requests-disabled, pr-create-failed, republish, closed-only, existing-pull-request)'

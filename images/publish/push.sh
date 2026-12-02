@@ -102,6 +102,32 @@ if [ "$(jq -r '.has_pull_requests' <<<"$API_BODY" 2>/dev/null)" = "false" ]; the
     "$OWNER/$REPO has pull requests disabled (has_pull_requests=false); enable pull requests in the repository settings, then retry"
 fi
 
+# A branch that an open pull request already tracks is not pushed again. A new
+# run of the same change produces a different commit, so the push would be
+# rejected as non-fast-forward (this script never force-pushes) or, worse, the
+# PR would silently show unrelated history. Identical content is a republish and
+# succeeds with the existing PR; anything else is refused before the push and
+# names the PR, so a human decides whether to close it.
+api GET "$FORGE_API_URL/repos/$OWNER/$REPO/pulls?state=open&limit=50"
+open_status=$API_STATUS
+open_body=$API_BODY
+if [ "$open_status" != "200" ]; then
+  res failed preflight-failed \
+    "could not list open pull requests: HTTP ${open_status:-no response} $(excerpt "$open_body")"
+fi
+open_url=$(jq -r --arg head "$BRANCH" \
+  '.[]? | select(.head.ref == $head) | .html_url' <<<"$open_body" 2>/dev/null | head -n1)
+open_sha=$(jq -r --arg head "$BRANCH" \
+  '.[]? | select(.head.ref == $head) | .head.sha' <<<"$open_body" 2>/dev/null | head -n1)
+if [ -n "$open_url" ]; then
+  if [ -n "$commit" ] && [ "$open_sha" = "$commit" ]; then
+    # The same commit is already published: report the PR, push nothing.
+    res succeeded none "" "$open_url" "$commit" "${FILES:-0}"
+  fi
+  res refused existing-pull-request \
+    "$BRANCH already has an open pull request at $open_url (head ${open_sha:-unknown}); close it before publishing this change again"
+fi
+
 remote="$FORGE_URL/$OWNER/$REPO.git"
 helper='!f() { echo username=forgejo; echo "password=$FORGEJO_TOKEN"; }; f'
 if ! git -c credential.helper="$helper" push "$remote" "$BRANCH:$BRANCH" >"$WORK/push.log" 2>&1; then
