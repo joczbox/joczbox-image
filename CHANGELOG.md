@@ -1,5 +1,39 @@
 # Changelog: joczbox-image
 
+## 0.2.0-rc.0 — 2026-12-02
+
+Pairs with `joczbox-operator` 0.2.0-rc.0: the sandbox selects its model from the
+inference class the operator declares, and the base policy stops granting the lab.
+
+### Added
+
+- `JOCZBOX_INFERENCE` (`local` | `remote`) selects the provider block and the
+  model: `local` uses `lab/$OPENCODE_LLM_MODEL`, `remote` uses
+  `hosted/rits/deepseek-ai/DeepSeek-V4.1-Flash-1017` (glm-5-3 remains available in
+  the provider block). The task runner derives its `--model` the same way;
+  `TASK_MODEL` still overrides both.
+- The tracked test runner gained the opencode-config render check, so a broken
+  config heredoc fails the suite rather than a sandbox.
+
+### Changed
+
+- `scripts/k8s-sandbox-policy.yaml` no longer grants the lab host: the operator's
+  class profiles do. The image copy is kept in parity by a gateway test.
+- The remote default model moved from `rits/zai-org/glm-5-3` to
+  `rits/deepseek-ai/DeepSeek-V4.1-Flash-1017`. The 0.1.0-rc.0 notes describe what
+  that candidate shipped with.
+
+### Compatibility
+
+| Component | Version |
+|---|---|
+| Task payload / result | `joczbox.task/v1` / `joczbox.task-result/v1` |
+| Publish result | `joczbox.publish/v1` |
+| Seed result | `joczbox.seed/v1` |
+| Operator | `joczbox-operator` 0.2.0-rc.0 |
+
+Tested with operator `sha256:959a53be…`; this image is `sha256:f0335f54…`.
+
 ## 0.1.0-rc.0 — 2026-12-02
 
 First release candidate: the sandbox supervisor and the publish/task scripts
