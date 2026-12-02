@@ -66,6 +66,9 @@ commit=$(jq -r '.commit' "$work/task/result.json")
 [ -n "$commit" ] || fail "no commit recorded"
 git -C "$work/src/forge.example.com/org/repo" cat-file -e "$commit" 2>/dev/null || fail "recorded commit does not exist"
 [ ! -f "$work/src/forge.example.com/org/repo/untracked.txt" ] || fail "the attempt did not reset the work tree"
+author=$(git -C "$work/src/forge.example.com/org/repo" log -1 --format='%an <%ae>' "$commit")
+[ "$author" = "joczbox task <task.runner@joczbox.kieley.io>" ] \
+  || fail "commit identity is %s" "$author"
 case "$(cat "$work/argv")" in
   run\ *) : ;;
   *) fail "argv did not start with run: $(cat "$work/argv")" ;;

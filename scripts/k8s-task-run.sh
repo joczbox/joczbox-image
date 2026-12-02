@@ -119,7 +119,7 @@ run_attempt() {
   commit=""
   if [ "$rc" -eq 0 ] && [ -n "$(git -C "$project" status --porcelain 2>/dev/null)" ]; then
     git -C "$project" add -A >/dev/null 2>&1 || true
-    git -C "$project" -c user.name="joczbox task" -c user.email="task@example.com" \
+    git -C "$project" -c user.name="joczbox task" -c user.email="task.runner@joczbox.kieley.io" \
       commit -qm "task($change): apply $change" >/dev/null 2>&1 || true
     commit=$(git -C "$project" rev-parse HEAD 2>/dev/null || echo "")
   fi
