@@ -31,6 +31,31 @@ for suite in images/*/test/*.sh; do
   rm -f "$log"
 done
 
+step 'opencode config renders'
+# The config is a heredoc in the entrypoint, rendered from site values at start.
+# Render it here so a bad variable or a stray brace fails the build, not the
+# sandbox.
+config_tmpl=.opencode/tmp/opencode.tmpl.json
+mkdir -p .opencode/tmp
+awk '/opencode\.json" <<EOF/{f=1;next} f&&/^EOF$/{exit} f' scripts/k8s-entrypoint.sh >"$config_tmpl"
+if [ -s "$config_tmpl" ]; then
+  if render=$(OPENCODE_LLM_BASE_URL=x OPENCODE_LLM_MODEL=model-x OPENCODE_LLM_API_KEY=local \
+       HOSTED_LLM_BASE_URL=x DEFAULT_MODEL=lab/model-x \
+       bash -c 'template=$(cat "$1"); eval "cat <<EOF
+$template
+EOF"' _ "$config_tmpl" 2>/dev/null) && printf '%s' "$render" | jq empty 2>/dev/null; then
+    printf '%s' "$render" | jq -e '.provider.hosted.options.apiKey == "{env:ENMAAS_API_KEY}"' >/dev/null \
+      || bad 'the hosted provider does not read ENMAAS_API_KEY'
+    printf '%s' "$render" | jq -e '.provider.hosted.models | has("rits/deepseek-ai/DeepSeek-V4.1-Flash-1017")' >/dev/null \
+      || bad 'the hosted provider does not carry the default model'
+    echo 'config: renders and carries the hosted provider'
+  else
+    bad 'the opencode config does not render'
+  fi
+else
+  bad 'could not extract the opencode config from the entrypoint'
+fi
+
 step 'shell syntax'
 while IFS= read -r script; do
   bash -n "$script" || bad "bash -n $script"

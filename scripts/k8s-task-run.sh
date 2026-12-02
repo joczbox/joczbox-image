@@ -23,7 +23,7 @@ TASK_AGENT="${TASK_AGENT:-opencode}"
 # environment: local keeps every request on the installation's lab host, remote
 # uses the hosted provider. TASK_MODEL still overrides both for a one-off.
 case "${JOCZBOX_INFERENCE:-local}" in
-  remote) default_model="hosted/${HOSTED_MODEL:-rits/zai-org/glm-5-3}" ;;
+  remote) default_model="hosted/${HOSTED_MODEL:-rits/deepseek-ai/DeepSeek-V4.1-Flash-1017}" ;;
   *)      default_model="lab/${OPENCODE_LLM_MODEL:-${TASK_LOCAL_MODEL:-qwen3-coder}}" ;;
 esac
 TASK_MODEL="${TASK_MODEL:-$default_model}"

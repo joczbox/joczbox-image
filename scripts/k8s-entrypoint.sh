@@ -100,7 +100,7 @@ OPENCODE_LLM_API_KEY="${OPENCODE_LLM_API_KEY:-local}"
 # provider block and therefore the model, so a workspace that may only use local
 # inference can never fall back to the hosted one. Absent means local.
 case "${JOCZBOX_INFERENCE:-local}" in
-  remote) DEFAULT_MODEL="hosted/${HOSTED_MODEL:-rits/zai-org/glm-5-3}" ;;
+  remote) DEFAULT_MODEL="hosted/${HOSTED_MODEL:-rits/deepseek-ai/DeepSeek-V4.1-Flash-1017}" ;;
   *)      DEFAULT_MODEL="lab/$OPENCODE_LLM_MODEL" ;;
 esac
 
