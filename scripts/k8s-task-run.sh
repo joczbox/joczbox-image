@@ -19,10 +19,14 @@ ATTEMPT_FILE="$TASK_DIR/attempt"
 TASK_ONCE="${TASK_ONCE:-0}"
 TASK_POLL_SECONDS="${TASK_POLL_SECONDS:-5}"
 TASK_AGENT="${TASK_AGENT:-opencode}"
-# The task agent runs on the hosted (remote-rh-enmaas) provider, never the lab model: the
-# lab endpoint is shared and a queued run looks like a timeout. Override per
-# workspace with TASK_MODEL when a different hosted model is wanted.
-TASK_MODEL="${TASK_MODEL:-hosted/rits/zai-org/glm-5-3}"
+# The model follows the inference class the operator declares in the sandbox
+# environment: local keeps every request on the installation's lab host, remote
+# uses the hosted provider. TASK_MODEL still overrides both for a one-off.
+case "${JOCZBOX_INFERENCE:-local}" in
+  remote) default_model="hosted/${HOSTED_MODEL:-rits/zai-org/glm-5-3}" ;;
+  *)      default_model="lab/${OPENCODE_LLM_MODEL:-${TASK_LOCAL_MODEL:-qwen3-coder}}" ;;
+esac
+TASK_MODEL="${TASK_MODEL:-$default_model}"
 
 # write_result attempt exit timedout kind commit tail
 write_result() {

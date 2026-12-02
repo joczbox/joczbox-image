@@ -51,6 +51,7 @@ chmod +x "$work/bin/opencode"
 
 run_task() { # mode
   STUB_MODE="$1" STUB_ARGV="$work/argv" STUB_COUNT="$work/count" TASK_ONCE=1 \
+    JOCZBOX_INFERENCE="${JOCZBOX_INFERENCE-remote}" OPENCODE_LLM_MODEL=lab-model-x \
     TASK_DIR="$work/task" SRC_ROOT="$work/src" TASK_AGENT="$work/bin/opencode" \
     PATH="$work/bin:$PATH" bash "$runner"
 }
@@ -77,6 +78,23 @@ grep -q -- '--format' "$work/argv" && fail "argv must not request the JSON strea
 # The task agent must run on the hosted (remote-rh-enmaas) provider, never the lab model.
 grep -q -- '--model hosted/' "$work/argv" || fail "argv did not select a hosted model: $(cat "$work/argv")"
 grep -q -- '--model lab/' "$work/argv" && fail "argv selected the lab model: $(cat "$work/argv")"
+
+# 1a. A local-class sandbox must select the lab model, never the hosted one.
+setup_project
+JOCZBOX_INFERENCE=local run_task ok
+grep -q -- '--model lab/lab-model-x' "$work/argv" \
+  || fail "a local sandbox did not select the lab model: $(cat "$work/argv")"
+grep -q -- '--model hosted/' "$work/argv" && fail "a local sandbox selected a hosted model"
+
+# 1b. An unclassified sandbox is local.
+setup_project
+JOCZBOX_INFERENCE= run_task ok
+grep -q -- '--model lab/' "$work/argv" || fail "an unclassified sandbox must be local: $(cat "$work/argv")"
+
+# 1c. TASK_MODEL still overrides the class.
+setup_project
+JOCZBOX_INFERENCE=local TASK_MODEL=hosted/override-model run_task ok
+grep -q -- '--model hosted/override-model' "$work/argv" || fail "TASK_MODEL did not override: $(cat "$work/argv")"
 
 # 1a. Tool state under .uf/ is never committed: the publish gate protects it.
 setup_project
