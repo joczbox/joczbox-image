@@ -1,5 +1,44 @@
 # Changelog: joczbox-image
 
+## 0.5.1-rc.0 — 2026-12-02
+
+Pairs with `joczbox-operator` 0.5.1-rc.0. The operator is unchanged; the sandbox
+image is rebuilt from the task-runner fix. This supersedes the 0.5.0 pairing tag,
+which carried no image change.
+
+### Fixed
+
+- `scripts/k8s-entrypoint.sh` now exports the resolved
+  `OPENCODE_LLM_BASE_URL`, `OPENCODE_LLM_MODEL`, `OPENCODE_LLM_API_KEY`,
+  `HOSTED_LLM_BASE_URL` and `HOSTED_MODEL` before starting
+  `/usr/local/bin/k8s-task-run`.
+- The task runner is a child of the entrypoint. Without the export it did not
+  inherit the site lab model and fell back to `lab/qwen3-coder`, which the
+  generated provider block does not define. A fresh task sandbox failed in about
+  20 seconds with `ModelUnavailable` before the agent read the change. The
+  runner now selects the same provider/model the service config uses.
+
+### Verified
+
+- `bash images/task/test/task-payload-test.sh` passes.
+- A local task workspace implemented an OpenSpec change, committed it and
+  published PR #4; the merged repository passes `go test`, `go vet` and `gofmt`.
+- A remote task workspace ran the hosted model with the `openshell:` credential
+  handle; its duplicate-branch publish was refused as `PublishRefused` without
+  overwriting the open PR.
+
+### Compatibility
+
+| Component | Version |
+|---|---|
+| Task payload / result | `joczbox.task/v1` / `joczbox.task-result/v1` |
+| Publish result | `joczbox.publish/v1` |
+| Seed result | `joczbox.seed/v1` |
+| Operator | `joczbox-operator` 0.5.1-rc.0 |
+
+Sandbox `5b863e0c…` replaces `75df33ce…`; publish `e11a03bd…` is unchanged. The
+operator manifest is `joczbox-operator/releases/0.5.1-rc.0.yaml`.
+
 ## 0.4.0-rc.0 — 2026-12-02
 
 Pairs with `joczbox-operator` 0.4.0-rc.0. No image code changes: this release
