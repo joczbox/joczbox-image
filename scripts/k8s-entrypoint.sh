@@ -96,6 +96,14 @@ EOF
 OPENCODE_LLM_BASE_URL="${OPENCODE_LLM_BASE_URL_SITE:-${OPENCODE_LLM_BASE_URL:-http://10.0.0.20:8080/v1}}"
 OPENCODE_LLM_MODEL="${OPENCODE_LLM_MODEL:-ISTA-DASLab/Qwen3.8-27B-GSQ-RCO-GGUF:IQ3_S}"
 OPENCODE_LLM_API_KEY="${OPENCODE_LLM_API_KEY:-local}"
+# The operator declares the class in the sandbox environment. It selects the
+# provider block and therefore the model, so a workspace that may only use local
+# inference can never fall back to the hosted one. Absent means local.
+case "${JOCZBOX_INFERENCE:-local}" in
+  remote) DEFAULT_MODEL="hosted/${HOSTED_MODEL:-rits/deepseek-ai/DeepSeek-V4.1-Flash-1017}" ;;
+  *)      DEFAULT_MODEL="lab/$OPENCODE_LLM_MODEL" ;;
+esac
+
 cat >"$XDG_CONFIG_HOME/opencode/opencode.json" <<EOF
 {
   "mcp": {
@@ -155,7 +163,7 @@ cat >"$XDG_CONFIG_HOME/opencode/opencode.json" <<EOF
       }
     }
   },
-  "model": "lab/$OPENCODE_LLM_MODEL",
+  "model": "$DEFAULT_MODEL",
   "plugin": [
     "/sandbox/.opencode/plugins/invoke-agent/index.ts",
     "/sandbox/.opencode/plugins/review-dispatch/index.ts",

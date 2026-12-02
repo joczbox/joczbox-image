@@ -24,19 +24,6 @@ landlock:
 # that may connect (an empty `binaries` list does not mean "any" at
 # enforcement time). Paths are kernel-resolved /proc/<pid>/exe targets.
 network_policies:
-  lab_inference:
-    name: lab_inference
-    endpoints:
-      - host: 10.0.0.20
-        port: 11434   # Ollama embeddings (dewey)
-      - host: 10.0.0.20
-        port: 8080    # LLM API (opencode)
-      - host: 10.0.0.20
-        port: 8090    # image model
-    binaries:
-      - path: /usr/local/bin/dewey
-      - path: /usr/local/bin/opencode
-      - path: /usr/bin/curl   # entrypoint reachability probe / diagnostics
   github:
     name: github
     endpoints:
