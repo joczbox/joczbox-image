@@ -21,6 +21,10 @@
 #   RESULT_PATH               /workspace/seed-result.json
 set -uo pipefail
 
+# The gateway scope this installation owns. The CLI defaults to "default"; the
+# operator sets this so a Job never targets the wrong environment.
+OPENSHELL_WORKSPACE="${OPENSHELL_WORKSPACE:-default}"
+
 : "${ORG:?ORG is required}"
 : "${SANDBOX:?SANDBOX is required}"
 : "${WORKSPACE:?WORKSPACE is required}"
@@ -49,7 +53,7 @@ first_repo=""
 upload() {
   # --no-git-ignore is required: the default upload honours ignore rules and
   # would omit .git, leaving a checkout that cannot be published.
-  openshell -g "$GATEWAY_NAME" sandbox upload --no-git-ignore "$SANDBOX" "$1" "$2"
+  openshell -g "$GATEWAY_NAME" --workspace "$OPENSHELL_WORKSPACE" sandbox upload --no-git-ignore "$SANDBOX" "$1" "$2"
 }
 
 # write_cli_identity gives the CLI the gateway record and a token minted from
@@ -105,7 +109,7 @@ finish() {
 echo "seed: org=$ORG sandbox=$SANDBOX repos=$(jq 'length' <<<"$REPOS")"
 # The upload CLI copies a directory *into* its destination, so the parent must
 # exist and the repository directory is created by the upload.
-openshell -g "$GATEWAY_NAME" sandbox exec "$SANDBOX" -- mkdir -p "$SRC_ROOT/$ORG" >/dev/null 2>&1 || true
+openshell -g "$GATEWAY_NAME" --workspace "$OPENSHELL_WORKSPACE" sandbox exec "$SANDBOX" -- mkdir -p "$SRC_ROOT/$ORG" >/dev/null 2>&1 || true
 
 while IFS= read -r repo; do
   revision=$(jq -r --arg n "$repo" '.[]|select(.name==$n)|.revision // ""' <<<"$REPOS")
@@ -162,7 +166,7 @@ upload "$layout/opencode.json" "$SRC_ROOT/$ORG/opencode.json" ||
   echo "seed: warning: could not upload opencode.json" >&2
 
 # oczjflow init writes AGENTS.md and the session layout in the sandbox.
-openshell -g "$GATEWAY_NAME" sandbox exec "$SANDBOX" -- sh -c "
+openshell -g "$GATEWAY_NAME" --workspace "$OPENSHELL_WORKSPACE" sandbox exec "$SANDBOX" -- sh -c "
   export HOME=/sandbox/home XDG_CONFIG_HOME=/sandbox/home/.config XDG_CACHE_HOME=/sandbox/home/.cache XDG_DATA_HOME=/sandbox/home/.local/share XDG_STATE_HOME=/sandbox/home/.local/state
   mkdir -p '$WORKTREE_ROOT/$ORG'
   cd '$SRC_ROOT/$ORG'
