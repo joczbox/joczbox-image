@@ -17,6 +17,10 @@
 #   ALLOWED_PATHS                                       optional space-separated allow list
 set -uo pipefail
 
+# The gateway scope this installation owns. The CLI defaults to "default"; the
+# operator sets this so a Job never targets the wrong environment.
+OPENSHELL_WORKSPACE="${OPENSHELL_WORKSPACE:-default}"
+
 : "${REPO:?REPO is required}"
 : "${BRANCH:?BRANCH is required}"
 : "${BASE:?BASE is required}"
@@ -111,7 +115,7 @@ src="$SRC_ROOT/$ORG/$REPO"
 download="$WORK/download"
 rm -rf "$download"
 mkdir -p "$download"
-if ! openshell -g "$GATEWAY_NAME" sandbox download "$SANDBOX" "$src" "$download" >/dev/null 2>&1; then
+if ! openshell -g "$GATEWAY_NAME" --workspace "$OPENSHELL_WORKSPACE" sandbox download "$SANDBOX" "$src" "$download" >/dev/null 2>&1; then
   refuse download-failed "could not download $src from sandbox $SANDBOX"
 fi
 repo="$download/$(basename "$src")"
@@ -210,13 +214,13 @@ FORGE_API_URL=$FORGE_API_URL
 WORKSPACE=$WORKSPACE
 FILES=$files
 EOF
-if ! openshell -g "$GATEWAY_NAME" sandbox exec "$PUSH_SANDBOX" -- mkdir -p /sandbox/publish >/dev/null 2>&1; then
+if ! openshell -g "$GATEWAY_NAME" --workspace "$OPENSHELL_WORKSPACE" sandbox exec "$PUSH_SANDBOX" -- mkdir -p /sandbox/publish >/dev/null 2>&1; then
   refuse download-failed "could not prepare /sandbox/publish in $PUSH_SANDBOX"
 fi
-if ! openshell -g "$GATEWAY_NAME" sandbox upload --no-git-ignore "$PUSH_SANDBOX" "$bundle" /sandbox/publish/publish.bundle >/dev/null 2>&1; then
+if ! openshell -g "$GATEWAY_NAME" --workspace "$OPENSHELL_WORKSPACE" sandbox upload --no-git-ignore "$PUSH_SANDBOX" "$bundle" /sandbox/publish/publish.bundle >/dev/null 2>&1; then
   refuse download-failed "could not upload the bundle to $PUSH_SANDBOX"
 fi
-if ! openshell -g "$GATEWAY_NAME" sandbox upload --no-git-ignore "$PUSH_SANDBOX" "$envfile" /sandbox/publish/publish.env >/dev/null 2>&1; then
+if ! openshell -g "$GATEWAY_NAME" --workspace "$OPENSHELL_WORKSPACE" sandbox upload --no-git-ignore "$PUSH_SANDBOX" "$envfile" /sandbox/publish/publish.env >/dev/null 2>&1; then
   refuse download-failed "could not upload the publish environment to $PUSH_SANDBOX"
 fi
 echo "publish: uploaded the validated bundle to $PUSH_SANDBOX"

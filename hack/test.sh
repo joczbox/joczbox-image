@@ -83,6 +83,24 @@ elif command -v ruby >/dev/null 2>&1; then
 fi
 if [ "$yaml_ok" = 1 ]; then echo 'yaml: done'; else echo 'yaml: SKIPPED (no python3-yaml or ruby)'; fi
 
+step 'gateway scope is explicit'
+# The CLI defaults --workspace to "default"; a Job that omits it would operate on
+# the wrong environment's sandbox and succeed silently.
+if git grep -nE 'openshell -g "\$GATEWAY_NAME" sandbox' -- images scripts >/dev/null 2>&1; then
+  git grep -nE 'openshell -g "\$GATEWAY_NAME" sandbox' -- images scripts | sed 's/:.*/: <scope missing>/' >&2
+  bad 'a gateway command omits --workspace and would target the gateway default'
+fi
+if git grep -n -- '--workspace "\$OPENSHELL_WORKSPACE"' -- images scripts >/dev/null 2>&1; then
+  echo "scope: $(git grep -c -- '--workspace "\$OPENSHELL_WORKSPACE"' -- images scripts | tr '\n' ' ')"
+else
+  bad 'no gateway command names the scope'
+fi
+if git grep -n 'OPENSHELL_WORKSPACE:-default' -- images >/dev/null 2>&1; then
+  echo 'scope: defaulted when the operator sets none'
+else
+  bad 'the scripts do not default the scope'
+fi
+
 step 'secret shapes'
 shapes='ghp_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{20,}|glpat-[A-Za-z0-9_-]{20,}|AKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIVATE KEY-----|sk-[A-Za-z0-9]{20,}'
 if git grep -n -I -E "$shapes" -- . ':!opencode-kit' >/dev/null 2>&1; then
