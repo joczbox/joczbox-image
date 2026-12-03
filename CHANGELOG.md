@@ -1,5 +1,26 @@
 # Changelog: joczbox-image
 
+## Unreleased
+
+### Fixed
+
+- The zellij and OpenCode org session bootstrap. The default zellij pane shell
+  (`/usr/local/bin/k8s-shell`) renames the web-created session to
+  `<git-host>:<org>`, reuses the initial `Tab #1` as `organization`, changes to
+  the org root, and runs `oczjflow tabs` so the repository tab is created. A new
+  `k8s-session-init` waits for the seed's `AGENTS.md` and creates the single
+  OpenCode session at the org root. The outside session watcher and `.bashrc`
+  hook are removed; the wrapper is the single owner.
+- The `uf init` cleanup in `Containerfile.k8s` is non-fatal, so a local podman
+  build does not fail on the transient `/tmp/ufnm` writer.
+
+### Known zellij web behaviour
+
+- zellij 0.46's web UI percent-encodes `:` in session names. The raw
+  `<host>:<org>` session is the real one; the `%3A` entry is a web-layer
+  duplicate. Delete the encoded entry or use a colon-free session name until
+  the upstream web UI decodes it.
+
 ## 0.5.1-rc.0 — 2026-12-02
 
 Pairs with `joczbox-operator` 0.5.1-rc.0. The operator is unchanged; the sandbox

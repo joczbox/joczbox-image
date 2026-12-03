@@ -35,6 +35,10 @@ export ZELLIJ_CONFIG_FILE="$XDG_CONFIG_HOME/zellij/config.kdl"
 mkdir -p "$XDG_CONFIG_HOME/zellij" "$XDG_CACHE_HOME/zellij" \
          "$XDG_CONFIG_HOME/opencode" "$XDG_DATA_HOME" "$XDG_STATE_HOME"
 
+# The zellij pane shell is /usr/local/bin/k8s-shell (the default_shell below).
+# It owns the web-session rename, initial-tab reuse and oczjflow tab setup, so
+# there is no separate .bashrc hook to run twice.
+
 # Optional seed volume: a read-only PVC mounted at /seed via the Kubernetes
 # driver_config (requires allow_driver_config=true on the gateway). The seed
 # runs before OpenCode starts; seed.sh can populate /sandbox/src or
@@ -79,7 +83,7 @@ fi
 cat >"$XDG_CONFIG_HOME/zellij/config.kdl" <<EOF
 web_server false
 web_sharing "on"
-default_shell "bash"
+default_shell "/usr/local/bin/k8s-shell"
 // Pane TERM. Set here because zellij overrides the server environment:
 // CLI-created panes get xterm and web-client panes get "dumb" without it.
 env {
@@ -298,6 +302,14 @@ printf 'OPENCODE_SERVER_PASSWORD=%s\n' "$OCPASS" >>"$TOKENS"
 grep -iE 'token|password|http|listening' /sandbox/opencode.log >>"$TOKENS" 2>/dev/null || true
 printf 'OPENCODE_URL=http://127.0.0.1:%s/\n' "$OPENCODE_PORT" >>"$TOKENS"
 
+# Org-scoped session bootstrap: wait for the seed's AGENTS.md, create the one
+# OpenCode session at the org root, and rename/tab the web-created zellij
+# session. The helper is independent of the entrypoint wait so a task sandbox
+# still starts the runner even when no session is opened.
+/usr/local/bin/k8s-session-init > /sandbox/session-init.log 2>&1 &
+SESSION_INIT_PID=$!
+printf 'SESSION_INIT=started pid=%s\n' "$SESSION_INIT_PID" >>"$TOKENS"
+
 echo "== sandbox tokens =="
 cat "$TOKENS"
 
@@ -317,6 +329,6 @@ mkdir -p /sandbox/task
 TASK_PID=$!
 printf 'TASK_RUNNER=started pid=%s\n' "$TASK_PID" >>"$TOKENS"
 
-cleanup() { kill "$OPID" 2>/dev/null || true; [ -n "${TASK_PID:-}" ] && kill "$TASK_PID" 2>/dev/null || true; [ -n "${SERVICE_PID:-}" ] && kill "$SERVICE_PID" 2>/dev/null || true; [ -n "${DEWEY_PID:-}" ] && kill "$DEWEY_PID" 2>/dev/null || true; "${ZJ[@]}" web --stop >/dev/null 2>&1 || true; }
+cleanup() { kill "$OPID" 2>/dev/null || true; [ -n "${TASK_PID:-}" ] && kill "$TASK_PID" 2>/dev/null || true; [ -n "${SESSION_INIT_PID:-}" ] && kill "$SESSION_INIT_PID" 2>/dev/null || true; [ -n "${SERVICE_PID:-}" ] && kill "$SERVICE_PID" 2>/dev/null || true; [ -n "${DEWEY_PID:-}" ] && kill "$DEWEY_PID" 2>/dev/null || true; "${ZJ[@]}" web --stop >/dev/null 2>&1 || true; }
 trap cleanup EXIT INT TERM
 wait "$OPID"

@@ -107,7 +107,7 @@ RUN set -eux; \
     HOME=/tmp/ufnm uf init --lang go </dev/null >/dev/null 2>&1; \
     mkdir -p /usr/local/share/uf/opencode; \
     cp -a .opencode/node_modules /usr/local/share/uf/opencode/node_modules; \
-    rm -rf /tmp/ufnm; \
+    sleep 1; rm -rf /tmp/ufnm || true; \
     chmod -R a+rX /usr/local/share/uf/opencode/node_modules
 COPY opencode-kit/oczjflow /usr/local/share/uf/oczjflow
 RUN chmod -R a+rX /usr/local/share/uf/oczjflow && \
@@ -135,7 +135,10 @@ RUN set -eux; \
 COPY scripts/k8s-entrypoint.sh /usr/local/bin/k8s-entrypoint.sh
 COPY scripts/k8s-pair.sh /usr/local/bin/k8s-pair
 COPY scripts/k8s-task-run.sh /usr/local/bin/k8s-task-run
-RUN chmod 0755 /usr/local/bin/k8s-entrypoint.sh /usr/local/bin/k8s-pair /usr/local/bin/k8s-task-run
+COPY scripts/k8s-session-init.sh /usr/local/bin/k8s-session-init
+COPY scripts/k8s-shell.sh /usr/local/bin/k8s-shell
+RUN chmod 0755 /usr/local/bin/k8s-entrypoint.sh /usr/local/bin/k8s-pair /usr/local/bin/k8s-task-run \
+    /usr/local/bin/k8s-session-init /usr/local/bin/k8s-shell
 
 # Example defaults only. A site build rewrites these ARGs (see
 # deploy/phase1/build.sh), because the examples are unreachable in a real
