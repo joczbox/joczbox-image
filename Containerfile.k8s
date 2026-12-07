@@ -20,7 +20,7 @@
 #     | jq -r '.tags[0].manifest_digest'
 # Upstream rebuilds :latest and prunes the old manifest, so this pin has to be
 # refreshed whenever the build reports "manifest unknown".
-ARG BASE_IMAGE=quay.io/unbound-force/opencode-dev@sha256:d90bb3da999eb35d113965c48ef4988c3d26da704066d0e23edd7af5d774bf18
+ARG BASE_IMAGE=quay.io/unbound-force/opencode-dev@sha256:106b89bfe4cee4530f2bc5660e308d9c011de08d56c4f5386768ab0cfcfaa2b9
 FROM ${BASE_IMAGE}
 # Re-declare the global ARG so it is visible inside the build stage (used in
 # /etc/uf-tool-versions.txt).
@@ -137,8 +137,9 @@ COPY scripts/k8s-pair.sh /usr/local/bin/k8s-pair
 COPY scripts/k8s-task-run.sh /usr/local/bin/k8s-task-run
 COPY scripts/k8s-session-init.sh /usr/local/bin/k8s-session-init
 COPY scripts/k8s-shell.sh /usr/local/bin/k8s-shell
+COPY scripts/k8s-jumpstarter-shell.sh /usr/local/bin/k8s-jumpstarter-shell
 RUN chmod 0755 /usr/local/bin/k8s-entrypoint.sh /usr/local/bin/k8s-pair /usr/local/bin/k8s-task-run \
-    /usr/local/bin/k8s-session-init /usr/local/bin/k8s-shell
+    /usr/local/bin/k8s-session-init /usr/local/bin/k8s-shell /usr/local/bin/k8s-jumpstarter-shell
 
 # Example defaults only. A site build rewrites these ARGs (see
 # deploy/phase1/build.sh), because the examples are unreachable in a real

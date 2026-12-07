@@ -18,6 +18,27 @@ export ZELLIJ_CONFIG_FILE=/sandbox/home/.config/zellij/config.kdl
 LOG=/sandbox/session-init.log
 log() { printf '%s %s\n' "$(date -u +%H:%M:%S)" "$*" >>"$LOG"; }
 
+# Two-sandbox mode: the work tree is in the linked devcontainer, not in the
+# agent's /sandbox/src. Give a real seed a short head start, then write the
+# zellij marker and skip the agent org session.
+if [ -n "${JOCZBOX_DEVCONTAINER:-}" ]; then
+  for _ in $(seq 1 10); do
+    for candidate in /sandbox/src/*/*/AGENTS.md; do
+      [ -f "$candidate" ] && break 2
+    done
+    sleep 1
+  done
+  if ! ls /sandbox/src/*/*/AGENTS.md >/dev/null 2>&1; then
+    session="$JOCZBOX_DEVCONTAINER"
+    mkdir -p "$HOME/.config"
+    printf '%s\n' "$session" > "$HOME/.config/oczjflow-session"
+    chmod 0644 "$HOME/.config/oczjflow-session"
+    log "two-sandbox mode: linked devcontainer=$session; no agent org root, wrote zellij session name=$session"
+    exit 0
+  fi
+  log "two-sandbox mode: seeded org root present; continuing normal session init"
+fi
+
 # AGENTS.md is written by oczjflow init at the end of the seed. Wait for it so
 # the OpenCode session loads the org workflow and the repo tree is present.
 org_root=""
