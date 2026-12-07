@@ -163,6 +163,17 @@ cat >"$XDG_CONFIG_HOME/opencode/opencode.json" <<EOF
             "context": 1000000,
             "output": 262144
           }
+        },
+        "rits/thinkingmachines/Inkling-2-Small": {
+          "modalities": {
+            "input": ["text", "image"],
+            "output": ["text"]
+          },
+          "name": "rits/thinkingmachines/Inkling-2-Small",
+          "limit": {
+            "context": 1048576,
+            "output": 262144
+          }
         }
       }
     }
