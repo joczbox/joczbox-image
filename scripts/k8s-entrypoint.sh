@@ -163,11 +163,27 @@ cat >"$XDG_CONFIG_HOME/opencode/opencode.json" <<EOF
             "context": 1000000,
             "output": 262144
           }
+        },
+        "rits/thinkingmachines/Inkling-2-Small": {
+          "modalities": {
+            "input": ["text", "image"],
+            "output": ["text"]
+          },
+          "name": "rits/thinkingmachines/Inkling-2-Small",
+          "limit": {
+            "context": 1048576,
+            "output": 262144
+          }
         }
       }
     }
   },
   "model": "$DEFAULT_MODEL",
+  "policies": [
+    { "action": "provider.use", "resource": "*", "effect": "deny" },
+    { "action": "provider.use", "resource": "lab", "effect": "allow" },
+    { "action": "provider.use", "resource": "hosted", "effect": "allow" }
+  ],
   "plugin": [
     "/sandbox/.opencode/plugins/invoke-agent/index.ts",
     "/sandbox/.opencode/plugins/review-dispatch/index.ts",
@@ -176,6 +192,32 @@ cat >"$XDG_CONFIG_HOME/opencode/opencode.json" <<EOF
   ]
 }
 EOF
+
+# Restrict the provider catalog to the platform's providers. The base policy
+# denies everything and re-allows the two blocks above. An explicit /connect
+# provider is allowed by listing its provider ID, one per line, in
+# $XDG_CONFIG_HOME/opencode/allowed-providers; the file lives on the sandbox
+# PVC and survives restarts. A "*" entry is ignored so the deny cannot be
+# undone by accident.
+allowed_providers="$XDG_CONFIG_HOME/opencode/allowed-providers"
+if [ -f "$allowed_providers" ] && command -v jq >/dev/null 2>&1; then
+  extra=$(jq -R -s '
+    split("\n")
+    | map(gsub("^\\s+|\\s+$"; ""))
+    | map(select(length > 0 and . != "*"))
+    | map({action: "provider.use", resource: ., effect: "allow"})
+  ' "$allowed_providers" 2>/dev/null || true)
+  if [ -n "$extra" ] && [ "$extra" != "[]" ]; then
+    tmp=$(mktemp)
+    if jq --argjson extra "$extra" '.policies = ((.policies // []) + $extra)' \
+        "$XDG_CONFIG_HOME/opencode/opencode.json" >"$tmp" 2>/dev/null; then
+      mv "$tmp" "$XDG_CONFIG_HOME/opencode/opencode.json"
+    else
+      rm -f "$tmp"
+      echo "opencode: ignoring malformed allowed-providers overlay" >&2
+    fi
+  fi
+fi
 
 # Optional OpenCode project root (e.g. an org root or repo seeded into the
 # workspace). The directory must exist when the service starts.
