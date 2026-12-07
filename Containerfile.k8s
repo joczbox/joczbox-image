@@ -20,7 +20,7 @@
 #     | jq -r '.tags[0].manifest_digest'
 # Upstream rebuilds :latest and prunes the old manifest, so this pin has to be
 # refreshed whenever the build reports "manifest unknown".
-ARG BASE_IMAGE=quay.io/unbound-force/opencode-dev@sha256:82f7ab645dd2a813cc56b056eea517e14fc26843d8da25a096af3731b8a17540
+ARG BASE_IMAGE=quay.io/unbound-force/opencode-dev@sha256:d90bb3da999eb35d113965c48ef4988c3d26da704066d0e23edd7af5d774bf18
 FROM ${BASE_IMAGE}
 # Re-declare the global ARG so it is visible inside the build stage (used in
 # /etc/uf-tool-versions.txt).
