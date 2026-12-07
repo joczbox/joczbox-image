@@ -18,4 +18,7 @@ if [ ! -f /sandbox/home/.ssh/config ]; then
   exec /bin/bash -l
 fi
 
-exec ssh -t devcontainer 'cd /sandbox/jumpstarter 2>/dev/null || cd /sandbox; exec bash -l'
+# The devcontainer follows the oczjflow source convention:
+# /sandbox/src/<git-host>/<org>/<repo>. Find the checkout rather than assuming
+# one project name.
+exec ssh -t devcontainer 'repo=$(find /sandbox/src -maxdepth 4 -name .git -print -quit 2>/dev/null); if [ -n "$repo" ]; then cd "$(dirname "$repo")"; fi; exec bash -l'
