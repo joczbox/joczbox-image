@@ -19,6 +19,35 @@ export XDG_DATA_HOME=/sandbox/home/.local/share
 export XDG_STATE_HOME=/sandbox/home/.local/state
 export ZELLIJ_CONFIG_FILE=/sandbox/home/.config/zellij/config.kdl
 
+if [ -n "${ZELLIJ_SESSION_NAME:-}" ] && [ -n "${JOCZBOX_DEVCONTAINER:-}" ]; then
+  # Two-sandbox mode: session-init writes the devcontainer name quickly; the
+  # work tab is the SSH link, not an oczjflow repository tab.
+  for _ in $(seq 1 15); do
+    [ -f /sandbox/home/.config/oczjflow-session ] && break
+    sleep 1
+  done
+  if [ -f /sandbox/home/.config/oczjflow-session ]; then
+    want=$(cat /sandbox/home/.config/oczjflow-session 2>/dev/null)
+    if [ -n "$want" ] && [ "$ZELLIJ_SESSION_NAME" != "$want" ]; then
+      /usr/local/bin/zellij action rename-session "$want" \
+        >>/sandbox/zellij-rename.log 2>&1 || true
+    fi
+    panes=$(/usr/local/bin/zellij action list-panes -t -j 2>/dev/null || true)
+    tid=$(printf '%s' "$panes" | jq -r '[.[] | select(.is_focused)] | .[0].tab_id // empty' 2>/dev/null | head -1)
+    tname=$(printf '%s' "$panes" | jq -r '[.[] | select(.is_focused)] | .[0].tab_name // empty' 2>/dev/null | head -1)
+    if [ -n "$tid" ] && [ "$tname" = "Tab #1" ]; then
+      /usr/local/bin/zellij action rename-tab organization --tab-id "$tid" \
+        >>/sandbox/zellij-rename.log 2>&1 || true
+    fi
+    tabs=$(/usr/local/bin/zellij action query-tab-names 2>/dev/null || true)
+    if ! printf '%s\n' "$tabs" | grep -qx jumpstarter; then
+      /usr/local/bin/zellij action new-tab --name jumpstarter --cwd /sandbox -- \
+        /usr/local/bin/k8s-jumpstarter-shell >>/sandbox/zellij-tabs.log 2>&1 || true
+    fi
+  fi
+  exec /bin/bash "$@"
+fi
+
 if [ -n "${ZELLIJ_SESSION_NAME:-}" ]; then
   # The seed writes the expected name after AGENTS.md; a web pane can start
   # before that. Give it a short window instead of requiring a second pane.

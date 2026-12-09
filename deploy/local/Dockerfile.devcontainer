@@ -1,0 +1,13 @@
+# Local test variant of the jumpstarter devcontainer with sshd. Local test only.
+FROM localhost/jumpstarter-openshell:warm-2328
+USER root
+RUN apt-get update \
+ && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends openssh-server openssh-client \
+ && rm -rf /var/lib/apt/lists/* \
+ && mkdir -p /run/sshd \
+ && sed -i -E 's/^(root:x:0:).*/\1/' /etc/group \
+ && printf 'Port 2222\nPasswordAuthentication no\nPermitRootLogin prohibit-password\nPubkeyAuthentication yes\n' > /etc/ssh/sshd_config.d/local.conf
+COPY local-entrypoint /usr/local/bin/local-entrypoint
+RUN chmod 0755 /usr/local/bin/local-entrypoint
+EXPOSE 2222
+ENTRYPOINT ["/usr/local/bin/local-entrypoint"]
