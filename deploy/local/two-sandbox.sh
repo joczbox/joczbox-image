@@ -98,6 +98,10 @@ with open(out, 'w') as f:
     f.write('JOCZBOX_INFERENCE=remote\n')
     f.write(f'ENMAAS_API_KEY={enmaas_key}\n')
     f.write(f'HOSTED_LLM_BASE_URL={base_url}\n')
+    # The agent image bakes HOSTED_LLM_BASE_URL_SITE=https://llm.example.com/v1 into its
+    # ENV, and k8s-entrypoint prefers the _SITE variant. Set it explicitly or the
+    # hosted provider block ends up pointing at the placeholder.
+    f.write(f'HOSTED_LLM_BASE_URL_SITE={base_url}\n')
 os.chmod(out, 0o600)
 PY
 

@@ -68,6 +68,14 @@ rm -rf .opencode/tmp/local-two-sandbox
 
 ## Notes
 
+- The agent image bakes `HOSTED_LLM_BASE_URL_SITE=https://llm.example.com/v1` into its
+  ENV and `k8s-entrypoint` prefers the `_SITE` variant. The local harness therefore writes
+  `HOSTED_LLM_BASE_URL_SITE` (not only the plain variable); without it the hosted provider
+  block points at the placeholder and requests fail with `getaddrinfo ENOTFOUND llm.example.com`.
+- On recreating `agent-dev`, the web tokens and pairing links are regenerated. Re-open
+  http://127.0.0.1:8082/ with the new `ZELLIJ_WEB_TOKEN` from `/sandbox/tokens.env`, and
+  mint a new pairing link with `podman exec agent-dev /usr/local/bin/k8s-pair`.
+
 - The devcontainer variant is for local testing only; it is not used in OKD.
 - The agent container runs as root so it can read the bind-mounted identity.
 - The remote provider environment is reused from OKD; the agent never sees the
