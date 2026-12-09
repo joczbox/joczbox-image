@@ -10,7 +10,7 @@
 #   deploy/local/two-sandbox.sh --status
 set -euo pipefail
 
-ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 REPO="${JUMPSTARTER_DIR:-/wip/worktrees/github.com/jumpstarter-dev/jumpstarter-devcontainer-openshell}"
 SCRATCH="$ROOT/.opencode/tmp/local-two-sandbox"
 NETWORK="${NETWORK:-two-sandbox}"
@@ -22,6 +22,14 @@ AGENT_NAME=agent-dev
 REPO_PATH=/sandbox/src/github.com/jumpstarter-dev/jumpstarter
 BUNDLE="$SCRATCH/jumpstarter-dev.bundle"
 ENVFILE="$SCRATCH/agent.env"
+
+# Host-published ports (override via environment). Container ports stay fixed.
+DEV_SSH_PORT="${DEV_SSH_PORT:-2222}"
+ZELLIJ_PORT="${ZELLIJ_PORT:-8082}"
+OPENCODE_PORT="${OPENCODE_PORT:-4096}"
+OPENCODE_SERVICE_PORT="${OPENCODE_SERVICE_PORT:-15000}"
+# 3333 is used by a local dewey on this workstation, so default to 13333.
+DEWEY_PORT="${DEWEY_PORT:-13333}"
 
 command -v podman >/dev/null || { echo "two-sandbox: podman is not on PATH" >&2; exit 1; }
 command -v git >/dev/null || { echo "two-sandbox: git is not on PATH" >&2; exit 1; }
@@ -94,7 +102,7 @@ os.chmod(out, 0o600)
 PY
 
 # Start the devcontainer and seed the source
-podman run -d --name "$DEV_NAME" --network "$NETWORK" -v "$KEY_VOLUME":/tmp/agent-key:ro "$IMAGE_DEV" >/dev/null
+podman run -d --name "$DEV_NAME" --network "$NETWORK" -p 127.0.0.1:$DEV_SSH_PORT:2222 -v "$KEY_VOLUME":/tmp/agent-key:ro "$IMAGE_DEV" >/dev/null
 sleep 3
 podman exec "$DEV_NAME" sh -c 'mkdir -p /sandbox/src/github.com/jumpstarter-dev'
 podman cp "$BUNDLE" "$DEV_NAME":/tmp/repo.bundle
@@ -104,7 +112,13 @@ cd $REPO_PATH &&
 git log --oneline -1"
 
 # Start the agent (root so it can read the bind-mounted identity; the agent image is otherwise unchanged)
-podman run --user root -d --name "$AGENT_NAME" --network "$NETWORK" -v "$KEY_VOLUME":/tmp/agent-key:ro --env-file "$ENVFILE" "$IMAGE_AGENT" >/dev/null
+podman run --user root -d --name "$AGENT_NAME" --network "$NETWORK" -p 127.0.0.1:$ZELLIJ_PORT:18082 -p 127.0.0.1:$OPENCODE_PORT:4096 -p 127.0.0.1:$OPENCODE_SERVICE_PORT:18500 -p 127.0.0.1:$DEWEY_PORT:13333 -v "$KEY_VOLUME":/tmp/agent-key:ro --env-file "$ENVFILE" "$IMAGE_AGENT" >/dev/null
+
+# Forward the loopback-only web surfaces onto the container interface so the
+# published host ports work. Local test only; the production exposure is the
+# gateway/HTTPRoute.
+podman cp "$ROOT/deploy/local/loopback-proxy.mjs" "$AGENT_NAME":/tmp/loopback-proxy.mjs
+podman exec -d "$AGENT_NAME" node /tmp/loopback-proxy.mjs 18082:8082 18500:15000 13333:3333
 
 # Wait for services
 wait_for() {

@@ -37,6 +37,21 @@ The script:
 
 The script prints `two-sandbox: PASS` when all checks succeed.
 
+## Host access
+
+Both sandboxes publish their ports on `127.0.0.1` only:
+
+| Service | URL / port |
+|---|---|
+| Devcontainer sshd | `ssh -p $DEV_SSH_PORT root@127.0.0.1` (default `2222`) |
+| Zellij web | `http://127.0.0.1:$ZELLIJ_PORT/` (default `8082`) |
+| OpenCode web | `http://127.0.0.1:$OPENCODE_PORT/` (default `4096`) |
+| OpenCode service (pairing) | `http://127.0.0.1:$OPENCODE_SERVICE_PORT/` (default `15000`) |
+| Dewey MCP | `http://127.0.0.1:$DEWEY_PORT/mcp/` (default `13333`; host port `3333` is used by a local dewey) |
+
+Override the host ports via the same-named environment variables, e.g.
+`DEWEY_PORT=14444 deploy/local/two-sandbox.sh`. Container ports are unchanged.
+
 ## Tear down
 
 ```sh
